@@ -161,7 +161,7 @@ Open issues labelled `good first issue` and `help wanted` list concrete tasks: a
 
 ## Authorship
 
-The idea of controlling a drone with gestures was sent to DJI on 17 January 2025 (support ticket #8786801). The original e-mails, with DKIM signatures and SHA-256 checksums, are in [`evidence/`](evidence/).
+The idea of controlling a drone with gestures was sent to DJI on 17 January 2025 (support ticket #8786801). On 25 January 2025 DJI Technical Support replied that the suggestion had been passed to DJI's engineers for review. The original e-mails, with DKIM signatures and SHA-256 checksums, are in [`evidence/`](evidence/).
 
 ## Independence and trademarks
 
