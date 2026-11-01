@@ -20,7 +20,7 @@ The same features are developed in two directions.
 
 ### Track 1. DJI Neo 2
 
-The original idea: gesture control and cinematic gestures for the DJI Neo 2. The author sent the proposal to DJI on 17 January 2025 (support ticket #8786801, see [Authorship](#authorship)). This track holds the gesture specification, an analysis of how the Neo 2 actually moves, based on anonymized telemetry from its own videos, and a reference implementation of the gesture logic.
+It started with one idea: control the drone with your hand, so it can be flown without a remote. The author sent this proposal to DJI on 17 January 2025 (subject "Suggestion for Improving DJI NEO 2", support ticket #8786801, see [Authorship](#authorship)). The gestures for camera moves (ORBIT, ROCKET, DRONY, FOLLOW) and the long-range SineControl signal came later, after the author tested the Neo 2; they are written down in the gesture specification (the author's text of 9 June 2026). This track holds the gesture specification, an analysis of how the Neo 2 actually moves, based on anonymized telemetry from its own videos, and a reference implementation of the gesture logic.
 
 This code cannot control a Neo 2: the DJI Mobile SDK V5 does not support the Neo family. Anything that runs on the Neo 2 itself is up to DJI. The project does not modify, decompile or work around DJI apps, firmware or protocols. Its Neo 2 data comes only from video files the author recorded himself and from public specifications.
 
