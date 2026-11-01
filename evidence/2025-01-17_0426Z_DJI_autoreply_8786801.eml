@@ -1,0 +1,177 @@
+Delivered-To: shivashambala@gmail.com
+Received: by 2002:a05:6850:630c:b0:62b:a73f:af3e with SMTP id q12csp658340nnn;
+        Thu, 16 Jan 2025 20:26:25 -0800 (PST)
+X-Google-Smtp-Source: AGHT+IEj6/BNMoetSj5dlHS5h6uK5F89ZyYDTqb3RoP4h29p1hr1pSsCFaLn1kz8dAoWYIPjJHJ/
+X-Received: by 2002:a05:6808:3185:b0:3eb:4b4c:80c9 with SMTP id 5614622812f47-3f19fb20e0bmr829540b6e.0.1737087985139;
+        Thu, 16 Jan 2025 20:26:25 -0800 (PST)
+ARC-Seal: i=2; a=rsa-sha256; t=1737087985; cv=pass;
+        d=google.com; s=arc-20240605;
+        b=SVOPFd0Dz8M5cDYfRepqYYQHOXm89YjZz/tys7/NEaWMgGZWkpX32vSdm3/csLEewS
+         kWqniKmmhgtqbKkefm69DvrUgRPLP2dfyeRwTh8I//nA0oh6TJhFM1x7sN1MQzJJC7kb
+         CnGYp9DETLD/R9FxdNOHIZX3U9u7gzJIZYQt9HKbX7VqFsEP0EanL4VDKTBs+F1Fv2xA
+         uqMDcPHOTZzXNwnEpvUXSaOvZ1LzoBL6PP71Z1d5ilUZjHfq4GoUSDKR2grkuLACHCmQ
+         SBlUHvRPsHoX5O4wdLcYiQypTsfBNoRkWasth8Rei5V0mHRy7/xzxIJy8DbmkXRpiG0T
+         Y7Ug==
+ARC-Message-Signature: i=2; a=rsa-sha256; c=relaxed/relaxed; d=google.com; s=arc-20240605;
+        h=user-agent:mime-version:subject:message-id:to:reply-to:from:date
+         :dkim-signature;
+        bh=jv6uSnFBZGw0dfDsB/hjykDBcjELeWdn8wCoy3i4TP8=;
+        fh=wos0c+faFyLeK9e5DrCWcDGLHOlFMvXwYmT+wp8j3Cs=;
+        b=kKHlo5+O/PQE7sFyHQzM4GL3I+18L8OaxySOobRIY9NEsa37/jhvQRDBmIPaMa/0lW
+         nb8TzLc3n8yB45KWXKYaHBu5ZallPeLnFO7gn0oySb16WiKaTgY1lTJg2NDlhvgZ1WBz
+         A7eI5HkfAHhNjNP7Hk4ywmF88XsKS7KKMqVNqQNmBW/1h0iJauft7d7tZhXoEQ9UTPnc
+         azYfP+4hRhZcfu3nfpxyfX8E6tQXXOfUQhyxZKq95ENKjXwRmCurA0z6jKnBSgYGIOt3
+         aT8tCMGMDWgkpvqr1SjDEJ3visxulxUFYBA8XE+0dxis5EHM6UnPTvj5vtgcgxaqM7j1
+         iNzw==;
+        dara=google.com
+ARC-Authentication-Results: i=2; mx.google.com;
+       dkim=pass header.i=@dji.com header.s=fnrlqfanj header.b=paECNVF3;
+       arc=pass (i=1 spf=pass spfdomain=dji.zohodesk.com dkim=pass dkdomain=dji.com dmarc=pass fromdomain=dji.com>);
+       spf=pass (google.com: domain of support@dji.zohodesk.com designates 136.143.188.15 as permitted sender) smtp.mailfrom=support@dji.zohodesk.com;
+       dmarc=pass (p=QUARANTINE sp=QUARANTINE dis=NONE) header.from=dji.com
+Return-Path: <support@dji.zohodesk.com>
+Received: from sender4-op-o15.zoho.com (sender4-op-o15.zoho.com. [136.143.188.15])
+        by mx.google.com with ESMTPS id 006d021491bc7-5fa360edb32si1127905eaf.73.2025.01.16.20.26.25
+        for <shivashambala@gmail.com>
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Thu, 16 Jan 2025 20:26:25 -0800 (PST)
+Received-SPF: pass (google.com: domain of support@dji.zohodesk.com designates 136.143.188.15 as permitted sender) client-ip=136.143.188.15;
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@dji.com header.s=fnrlqfanj header.b=paECNVF3;
+       arc=pass (i=1 spf=pass spfdomain=dji.zohodesk.com dkim=pass dkdomain=dji.com dmarc=pass fromdomain=dji.com>);
+       spf=pass (google.com: domain of support@dji.zohodesk.com designates 136.143.188.15 as permitted sender) smtp.mailfrom=support@dji.zohodesk.com;
+       dmarc=pass (p=QUARANTINE sp=QUARANTINE dis=NONE) header.from=dji.com
+ARC-Seal: i=1; a=rsa-sha256; t=1737087983; cv=none; 
+	d=zohomail.com; s=zohoarc; 
+	b=RHJ36vBgGOz6uYPj9D+zt3EPE5PrX7dk319bPRgWbfbY53jId1ueqS/UKC7dJlcUYLt2QSwt8bgMD26aFOYgehn15PsU27+b81wOEg8IxpFhAqZJ7pJbPf5K6kU3wVFwNc+unrD34St485VSSKOUV0jyPzjiQxEn4WH8FHFEcS0=
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=zohomail.com; s=zohoarc; 
+	t=1737087983; h=Content-Type:Date:Date:From:From:MIME-Version:Message-ID:Reply-To:Reply-To:Subject:Subject:To:To:Message-Id:Cc; 
+	bh=jv6uSnFBZGw0dfDsB/hjykDBcjELeWdn8wCoy3i4TP8=; 
+	b=HDBzG+uGwGykRf1GjCk0VatjukGRQINCI0YTHk5kLkrXLolaFR4MAVfHzoS4krG0fjVCfQTfpEkJld8UjWAPmslUHDNzeJeMxrYAKh0uD3WWLhcGJKZfjUP1c8S/9IRBj0ZrdAieiC9DQixxQ0l5D7OUz5pg5WGqMYnAonAL0m4=
+ARC-Authentication-Results: i=1; mx.zohomail.com;
+	dkim=pass  header.i=dji.com;
+	spf=pass  smtp.mailfrom=support@dji.zohodesk.com;
+	dmarc=pass header.from=<support@dji.com>
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; t=1737087983;
+	s=fnrlqfanj; d=dji.com; i=support@dji.com;
+	h=Date:Date:From:From:Reply-To:Reply-To:To:To:Message-Id:Message-Id:Subject:Subject:MIME-Version:Content-Type:Cc;
+	bh=jv6uSnFBZGw0dfDsB/hjykDBcjELeWdn8wCoy3i4TP8=;
+	b=paECNVF3m+3NKiaAmKiTlp7PXg9a0WRIAc1ek2hAJT+BV6Ex9x4GKLiZCnY0x0WP
+	xplrv9x4o1dNOVg6za3F5QE6VlOJEONZGiqsd3ho6i0AmvU1bWN64fUR90LBCrBZfVL
+	cXq9a+1gFFWLGx2hfhf2fS10315D482yKAWjfhpQ=
+Received: from mail.zoho.com by mx.zohomail.com
+	with SMTP id 1737087981392379.0829793122623; Thu, 16 Jan 2025 20:26:21 -0800 (PST)
+Date: Thu, 16 Jan 2025 20:26:21 -0800
+From: DJI Support <support@dji.com>
+Reply-To: support@dji.com
+To: <shivashambala@gmail.com>
+Message-Id: <edbsn6d2db01e474bd646a184f001a6faa3fb0436f84ebaa1ecae6b70a61b56a8f3bc_pz5df_19472831191@zohodesk.com>
+Subject: =?utf-8?Q?=E5=9B=9E=E5=A4=8D=EF=BC=9A[##_8786801_##]_Suggest?=
+ =?utf-8?Q?ion_for_Improving_DJI_NEO_2?=
+MIME-Version: 1.0
+Content-Type: multipart/alternative; 
+	boundary="----=_Part_275993_1182777921.1737087981390"
+User-Agent: Zoho Mail
+X-Mailer: Zoho Mail
+
+------=_Part_275993_1182777921.1737087981390
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Dear =D0=90=D0=BB=D1=85=D0=B8=D0=BC=D0=B8=D1=8F =D0=92=D0=BA=D1=83=D1=81=D0=
+=B0, Thank you for contacting DJI. Kindly be advised that your request 8786=
+801 has been well received. We appreciate your patience as we answer inquir=
+ies as quickly as we can. You are also welcome to get access to our real-ti=
+me online support or hotline service. Please find more details listed below=
+. Live chat service: 1. Please click here if you are located in North Ameri=
+ca; 2. Please click here if you are located in Europe; 3. Please click here=
+ if you are located in Australia or New Zealand; 4. Please click here if yo=
+u are located in Other Regions; Hotline Service: 1. North America: +1 818 2=
+35 0789 English Mon-Sun 6:00 - 18:00 (PST/PDT) 2. Europe +31 20 654 5202 En=
+glish Mon-Sun 9:00 - 17:00 (
+CET/CEST
+
+) 3. United Kingdom +44 2076603037 English Mon-Sun 8:00 - 16:00 (UTC+0) 4. =
+Europe=20
++49 6920001834
+
+ German Mon-Fri 8:00 - 17:00 (CET/CEST) 5. Australia: +61 1300 090 802 Engl=
+ish Mon-Sun 9:00 - 17:00 (AEST/AEDT) Thank you for choosing DJI. Best regar=
+ds, DJI Website: http://www.dji.com/support YouTube: s.dji.com/DJI-Tutorial=
+s
+------=_Part_275993_1182777921.1737087981390
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"><html><head>=
+<meta content=3D"text/html;charset=3Dutf-8" http-equiv=3D"Content-Type"></h=
+ead><body ><div style=3D"font-size: 13px; font-family: Arial, Helvetica, Ve=
+rdana, sans-serif"><div><div>Dear =D0=90=D0=BB=D1=85=D0=B8=D0=BC=D0=B8=D1=
+=8F =D0=92=D0=BA=D1=83=D1=81=D0=B0,</div><div><br></div><div>Thank you for =
+contacting DJI.</div><div><br></div><div>Kindly be advised that your reques=
+t&nbsp;8786801 has been well received. We appreciate your patience as we an=
+swer inquiries as quickly as we can.</div><div><br></div><div>You are also =
+welcome to get access to our real-time online support or hotline service. P=
+lease find more details listed below.</div><div><br></div><div><div style=
+=3D"font-size: medium"><p class=3D"MsoNormal" style=3D"margin: 0pt 0pt 0.00=
+01pt; font-family: Arial; font-size: 10.5pt; text-indent: 0pt"><span style=
+=3D"letter-spacing: 0pt; font-size: 9.5pt">Live chat service:&nbsp;</span><=
+/p><p class=3D"MsoNormal" style=3D"margin: 0pt 0pt 0.0001pt; font-family: A=
+rial; font-size: 10.5pt; text-indent: 0pt"><span style=3D"letter-spacing: 0=
+pt; font-size: 9.5pt">1. Please&nbsp;</span><a href=3D"https://service.dji.=
+com/EchatRobotWeb/en/ECHATROBOT/index?lang=3Den&amp;from=3Ddjigo-go4-fly&am=
+p;product=3Dchannel58" rel=3D"noreferrer"><span class=3D"15" style=3D"color=
+: rgb(0, 0, 255); letter-spacing: 0pt; font-size: 9.5pt">click here</span><=
+/a><span style=3D"letter-spacing: 0pt; font-size: 9.5pt">&nbsp;if you are l=
+ocated in North America;</span></p><p class=3D"MsoNormal" style=3D"margin: =
+0pt 0pt 0.0001pt; font-family: Arial; font-size: 10.5pt; text-indent: 0pt">=
+<span style=3D"letter-spacing: 0pt; font-size: 9.5pt">2. Please&nbsp;</span=
+><a href=3D"https://service.dji.com/EchatRobotWeb/en/ECHATROBOT/index?lang=
+=3Den&amp;from=3Ddjigo-go4-fly&amp;product=3Dchannel42" rel=3D"noreferrer">=
+<span class=3D"15" style=3D"color: rgb(0, 0, 255); letter-spacing: 0pt; fon=
+t-size: 9.5pt">click here</span></a><span style=3D"letter-spacing: 0pt; fon=
+t-size: 9.5pt">&nbsp;if you are located in Europe;&nbsp;</span></p><p class=
+=3D"MsoNormal" style=3D"margin: 0pt 0pt 0.0001pt; font-family: Arial; font-=
+size: 10.5pt; text-indent: 0pt"><span style=3D"letter-spacing: 0pt; font-si=
+ze: 9.5pt">3. Please&nbsp;</span><a href=3D"https://service.dji.com/EchatRo=
+botWeb/en/ECHATROBOT/index?lang=3Den&amp;from=3Ddjigo-go4-fly&amp;product=
+=3Dchannel26" rel=3D"noreferrer"><span class=3D"15" style=3D"color: rgb(0, =
+0, 255); letter-spacing: 0pt; font-size: 9.5pt">click here</span></a><span =
+style=3D"letter-spacing: 0pt; font-size: 9.5pt">&nbsp;if you are located in=
+ Australia or New Zealand;</span></p><p class=3D"MsoNormal" style=3D"margin=
+: 0pt 0pt 0.0001pt; font-family: Arial; font-size: 10.5pt; text-indent: 0pt=
+"><span style=3D"letter-spacing: 0pt; font-size: 9.5pt">4. Please&nbsp;</sp=
+an><a href=3D"https://service.dji.com/EchatRobotWeb/en/ECHATROBOT/index?lan=
+g=3Den&amp;from=3Ddjigo-go4-fly&amp;product=3Dchannel74" rel=3D"noreferrer"=
+><span class=3D"15" style=3D"color: rgb(0, 0, 255); letter-spacing: 0pt; fo=
+nt-size: 9.5pt">click here</span></a><span style=3D"letter-spacing: 0pt; fo=
+nt-size: 9.5pt">&nbsp;if you are located in Other Regions;</span></p></div>=
+</div><div><br></div><div><br></div><div>Hotline Service:</div><div>1. Nort=
+h America: +1 818 235 0789 English Mon-Sun 6:00 - 18:00 (PST/PDT)</div><div=
+>2. Europe +31 20 654 5202 English Mon-Sun 9:00 - 17:00 (
+<span style=3D"color: rgb(0, 0, 0); font-family: Arial, Helvetica, Verdana,=
+ sans-serif; font-size: 13px; font-style: normal; font-variant-ligatures: n=
+ormal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal;=
+ orphans: 2; text-indent: 0px; text-transform: none; widows: 2; word-spacin=
+g: 0px; white-space: normal; text-decoration-color: initial; display: inlin=
+e !important; float: none">CET/CEST</span>
+
+)</div><div>3. United Kingdom +44 2076603037 English Mon-Sun 8:00 - 16:00 (=
+UTC+0)</div><div>4. Europe=20
+<span style=3D"color: rgb(0, 0, 0); font-family: Arial, Helvetica, Verdana,=
+ sans-serif; font-size: 13px; font-style: normal; font-variant-ligatures: n=
+ormal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal;=
+ orphans: 2; text-indent: 0px; text-transform: none; widows: 2; word-spacin=
+g: 0px; white-space: normal; text-decoration-color: initial; display: inlin=
+e !important; float: none">+49 6920001834</span>
+
+ German Mon-Fri 8:00 - 17:00 (CET/CEST)</div><div>5. Australia: +61 1300 09=
+0 802 English Mon-Sun 9:00 - 17:00 (AEST/AEDT)</div><div><br></div><div>Tha=
+nk you for choosing DJI.</div><div>Best regards,</div><div>DJI</div><div>We=
+bsite: <a href=3D"http://www.dji.com/support" target=3D"_blank" rel=3D"nore=
+ferrer">http://www.dji.com/support</a>&nbsp;</div><div>YouTube: s.dji.com/D=
+JI-Tutorials</div></div><div><br></div></div><div><br></div><div id=3D"ZDes=
+kInteg"><meta itemprop=3D"zdeskTicket" content=3D"812270768::86560400154419=
+4436::865604001544150313"></div><br></body></html>
+------=_Part_275993_1182777921.1737087981390--
+

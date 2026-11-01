@@ -1,0 +1,42 @@
+# macOS / Python
+.DS_Store
+__pycache__/
+*.pyc
+*.bak_*
+
+# Large binaries and third-party software: kept locally, not in git
+*.bbl
+*.pkg
+*.hex
+unlock_fcc*
+
+# Node (three.js for visualizer/ is installed with npm install)
+node_modules/
+
+# Privacy: original DJI videos/subtitles and full telemetry CSVs (with coordinates) stay local.
+# Only *_anon.csv files go into the repo (dji_meta_extract.py / dji_srt_extract.py --anonymize).
+*.MP4
+*.mp4
+*.MOV
+*.mov
+*.SRT
+*.LRF
+*_meta.csv
+*_srt.csv
+*_attitude.csv
+
+# Privacy: no photos or scans of documents in betaflight-dumps/
+betaflight-dumps/*.jpg
+betaflight-dumps/*.jpeg
+betaflight-dumps/*.png
+betaflight-dumps/*.heic
+betaflight-dumps/*.HEIC
+betaflight-dumps/*.JPG
+betaflight-dumps/*.JPEG
+
+# bench/: MediaPipe models (downloaded from the official URLs, see bench/models.py) and working outputs.
+# Landmarks (*.landmarks.jsonl), labels (*.labels.txt) and reports CAN be committed (no frames, no coordinates).
+*.task
+bench_out/
+*.replay.jsonl
+*.replay.csv

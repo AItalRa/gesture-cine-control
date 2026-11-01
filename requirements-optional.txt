@@ -1,0 +1,6 @@
+# Optional dependencies. Imported lazily, with a clear error if missing.
+# Not needed by the tests; not installed in CI.
+mediapipe        # bench/extract.py: landmarks from real video (MediaPipe Tasks)
+opencv-python    # bench (video reading), vision_engine/modules/camera_interface.py, demo_webcam.py
+matplotlib       # bench/plots.py: plots
+pyserial         # msp_bridge: real serial port to the flight controller

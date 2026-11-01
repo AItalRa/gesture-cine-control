@@ -1,0 +1,174 @@
+# gesture-cine-control
+
+[![tests](https://github.com/AItalRa/gesture-cine-control/actions/workflows/tests.yml/badge.svg)](https://github.com/AItalRa/gesture-cine-control/actions/workflows/tests.yml)
+
+![Concept: a reporter at a festival, a small ducted drone films him hands-free](docs/concept.jpg)
+
+*Concept illustration.*
+
+## What this is
+
+A small drone that films you and takes orders from your hands. You raise a fist, show a gesture, and the drone circles around you, flies up, pulls back for a wide shot or follows you. It keeps you in a good spot in the frame on its own. When you want it to land, you give one clear body signal and confirm it. Nobody holds a remote and nobody looks at a phone.
+
+Today selfie drones mostly follow a person. This project adds a gesture language for camera moves and automatic framing, so one person can shoot a cinematic clip of themselves: on a kite, at a festival, on a hike.
+
+The project is open source and at the research-prototype stage. The gesture logic, framing and the link to a flight controller are written and tested in simulation. Nothing has flown yet.
+
+## Two tracks
+
+The same features are developed in two directions.
+
+### Track 1. DJI Neo 2
+
+The original idea: gesture control and cinematic gestures for the DJI Neo 2. The author sent the proposal to DJI on 17 January 2025 (support ticket #8786801, see [Authorship](#authorship)). This track holds the gesture specification, an analysis of how the Neo 2 actually moves, based on anonymized telemetry from its own videos, and a reference implementation of the gesture logic.
+
+This code cannot control a Neo 2: the DJI Mobile SDK V5 does not support the Neo family. Anything that runs on the Neo 2 itself is up to DJI. The project does not modify, decompile or work around DJI apps, firmware or protocols. Its Neo 2 data comes only from video files the author recorded himself and from public specifications.
+
+### Track 2. Open FPV drone
+
+The same features on an ordinary FPV drone that anyone can build: a small ducted quad (cinewhoop) on Betaflight, with a tiny onboard computer that watches the camera, recognizes gestures and steers the drone. The end result of this track:
+
+1. **Phone app** for testing the features: gestures, framing, landing.
+2. **Hardware list**: frame, motors, flight controller, onboard computer, camera, sensors, chosen for a 150–200 g drone that is safe to fly indoors and near people.
+3. **Software for the onboard computer**: gesture recognition and control of the flight controller over MSP.
+4. **Betaflight configuration** for this setup.
+
+| Deliverable | Where it stands |
+|---|---|
+| Phone app | Application logic exists in Python (`src/mobile_app/`: state machine, landing confirmation, UDP client). There is no phone interface yet. The webcam demo below is the way to try the gestures today. |
+| Hardware list | Study done: [`docs/research/companion_computer.md`](docs/research/companion_computer.md). Not yet built or flown. |
+| Onboard software | Gesture engine and MSP bridge written and tested in simulation. Not yet run on an onboard computer. |
+| Betaflight setup | The bridge uses the MSP OVERRIDE mode; the reference flight controller dumps are in `betaflight-dumps/`. Not yet checked on a board. |
+
+## Gestures
+
+Full spec: [`docs/GESTURES_SPEC.md`](docs/GESTURES_SPEC.md).
+
+| Gesture | How | Drone action |
+|---|---|---|
+| COMMAND | left fist raised above the shoulder, held 3 s | enter command mode |
+| ORBIT | left fist held; right index finger up, hand draws a horizontal circle ("stirring a pot") | orbit around the person |
+| ROCKET | right palm flat, fingers together, facing down, moves from the chest to above the head | "Rocket" shot: climb straight up |
+| DRONY | right flat palm moves diagonally (15–75°) toward the left fist | "Dronie" shot: fly back and up |
+| FOLLOW | right hand grabs the left wrist | follow the person |
+| Land | turn sideways, stretch the arm forward, lower it | landing after confirmation, can be cancelled |
+
+## What works today
+
+Each item is implemented in `src/` and has unit tests that run without a camera, a drone or MediaPipe. Nothing has been flown yet, and nothing has been checked against a real camera or a real flight controller.
+
+- **Hand gestures.** A MediaPipe Hands/Pose based detector and a state machine recognize COMMAND, ORBIT, ROCKET, DRONY and FOLLOW as the author specified them. 76 tests on synthetic hand landmarks.
+- **Long-range "land" signal.** SineControl reads one body-pose signal: turn sideways, stretch the arm forward, lower it. 34 tests.
+- **Landing with confirmation.** The land signal never lands the drone by itself. The pose has to be held for 3 s, the person can cancel by dropping the left fist, and the request times out. 45 tests.
+- **Framing and composition.** Golden-ratio placement at 38.2 % / 61.8 % of the frame, one heading convention shared by the simulator and the visualizer, two portrait shots (face and shoulders, waist up), a guard that keeps a hand from covering the face, and motion limits derived from anonymized DJI Neo 2 telemetry. The default minimum distance to a person is 1.2 m; a portrait may go down to 0.5 m when the planner is told so. 38 + 33 + 12 tests.
+- **MSP bridge to Betaflight.** A pure-stdlib codec for MSP v1 and v2, the Betaflight message table, telemetry in SI units, and RC override at 50 Hz through the MSP OVERRIDE mode. The code cannot arm the drone by design: the ARM channel is read from the flight controller and refused. A flight-controller simulator and a bench CLI are included. 44 tests. Checked against Betaflight source code, not against a board.
+- **Test bench on real video.** `src/bench/` extracts hand and pose landmarks from a video with MediaPipe Tasks, replays them through the same gesture code offline, compares the result with a label file, reports recall, precision, latency and false landings, and searches thresholds. Videos never enter the repository, only landmarks and labels. 43 tests plus a synthetic clip that exercises the whole pipeline.
+- **Simulator, protocol, visualizer.** A drone simulator with a cinematic controller, a command protocol with device addressing and profiles, a battery fail-safe, and a three.js web visualizer fed over WebSocket.
+- **Hardware study.** Compares onboard computers, flight controllers, sensors and firmware versions for this task. Its conclusion: a self-built 2.2-inch ducted quad of 150–200 g with battery for indoor use, an onboard computer under 20 g, and Betaflight 2026.6 for position hold without GPS. Each figure is marked as read from a primary source, taken from search results only, or computed.
+
+## What is not done yet
+
+- The MSP bridge has not been connected to a real flight controller. The next step is a desk test on a SpeedyBee F405 AIO without propellers.
+- No real gesture videos have been run through the bench. Every threshold was tuned on synthetic data.
+- Nothing has run on an onboard computer. There are no measured frame rates for MediaPipe Hands or Pose on boards under 20 g.
+- Indoor position hold (optical flow plus a ToF rangefinder) is studied, not implemented.
+- The phone app has no user interface.
+
+## Roadmap
+
+1. Desk test of the MSP bridge on real hardware, then a tethered hover test.
+2. Record and label gesture clips, run them through the bench, adjust thresholds from measurements instead of synthetic data.
+3. Run the gesture pipeline on an onboard computer and measure latency end to end.
+4. Indoor position hold with optical flow and a rangefinder on Betaflight 2026.6.
+5. Phone app for testing the features, and a written Betaflight setup guide for the reference build.
+
+## Try it with a webcam
+
+No drone is needed. The demo runs the same gesture code against your webcam and shows what the drone would receive. Nothing is sent anywhere.
+
+Install the optional packages (MediaPipe and OpenCV) on top of numpy:
+
+```bash
+pip install -r requirements.txt -r requirements-optional.txt
+```
+
+Start the demo. On the first run it downloads two MediaPipe models (hand and pose, about 14 MB) into `~/.cache/gesture-cine-control/mediapipe` and checks their SHA-256:
+
+```bash
+cd src
+PYTHONPATH=. python3 demo_webcam.py --mirror
+```
+
+The window shows hand and pose landmarks, the state machine (`IDLE`, `PRE_COMMAND` with the 3 s hold timer, `COMMAND_READY`), the landing confirmation timer, the last recognized gesture and the line `DRONE WOULD RECEIVE`. Press `r` to reset, `q` to quit. Options: `--camera N` picks another camera, `--video file.mp4` replays a recording in its own time scale, `--landmarks clip.landmarks.jsonl` replays a landmark file from the bench without a camera or MediaPipe, `--pose full` uses the more accurate pose model, `--headless` prints events instead of opening a window.
+
+Stand so the camera sees you from the head to the hips. The pose tells the detector that the left arm is raised and which hand is left. Without a pose the fist still counts, but the overlay marks the raise as unverified.
+
+| To trigger | Do this |
+|---|---|
+| COMMAND | Raise the left fist above the shoulder and hold it for 3 s. The state machine shows `COMMAND_READY`. Every gesture below is read only in this state, and dropping the fist for more than 1 s leaves it. |
+| ORBIT | Keep the fist up. Point the right index finger up and draw a horizontal circle next to the fist, as if stirring a pot. |
+| ROCKET | Keep the fist up. Right palm flat, fingers together, facing down. Move it from the chest straight up to above the head within about 2 s. |
+| DRONY | Keep the fist up. Right palm flat and horizontal, move it diagonally (15–75°) toward the left fist. |
+| FOLLOW | Keep the fist up. Grab the left wrist with the right hand. |
+| Land | Hands out of view. Turn sideways to the camera, stretch one arm forward, lower it. `LAND_PENDING` appears; hold the final pose for 3 s to get `SET_ACTION LAND`. |
+| Cancel landing | While `LAND_PENDING` is shown, raise the left fist and drop it. |
+
+The thresholds were tuned on synthetic landmarks only. If a gesture does not fire for you, that is useful information: issue [#5](https://github.com/AItalRa/gesture-cine-control/issues/5) collects such reports. Detection runs on the raw camera frame; `--mirror` only flips the picture you see.
+
+## Run the tests
+
+Python 3.10+ and numpy. MediaPipe, OpenCV, matplotlib and pyserial are optional and imported lazily.
+
+```bash
+python3 src/run_tests.py
+```
+
+A single file:
+
+```bash
+cd src
+PYTHONPATH=. python3 tests/test_gestures.py
+```
+
+The bench and the bridge also run without any hardware:
+
+```bash
+cd src
+PYTHONPATH=. python3 -m bench demo
+PYTHONPATH=. python3 -m msp_bridge.bench --sim --stream 2
+```
+
+## Repository layout
+
+| Path | What is inside |
+|---|---|
+| `src/vision_engine/` | gesture detector, state machine, SineControl, landing confirmation |
+| `src/simulator/`, `src/simulation/`, `src/visualizer/` | drone simulation, framing and cinematography, three.js web visualizer |
+| `src/msp_bridge/` | MSP codec, Betaflight messages, RC override, flight-controller simulator, bench CLI |
+| `src/bench/` | real-video test bench: extract, replay, labels, metrics, plots, tune |
+| `src/mobile_app/` | phone app logic (no user interface yet) |
+| `src/communication*/`, `src/hardware_interface/`, `src/profiles/` | command protocol, device addressing and profiles, fail-safe |
+| `src/tools/` | stdlib-only extractors for DJI video telemetry (`--anonymize` drops location) |
+| `src/tests/` | unit tests and scenario scripts |
+| `docs/` | gesture spec, hardware study, engineering log (`MEMORY.md`), task notes (`AGENTS.md`) |
+| `data/` | anonymized telemetry from DJI Neo 2 and O4 Air Unit Pro footage, field map |
+| `betaflight-dumps/` | Betaflight CLI dumps of the test flight controller (SpeedyBee F405 AIO) |
+| `evidence/` | original correspondence with DJI, kept unchanged |
+
+## Get involved
+
+Open issues labelled `good first issue` and `help wanted` list concrete tasks: a desk test of the MSP bridge on a real board, a labelled set of gesture clips for the bench, frame-rate measurements on onboard computers, and indoor position hold. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to set up, where things are, how tests are written here and which data must never be committed. Issues and pull requests in English or Russian are both welcome.
+
+## Authorship
+
+The idea of controlling a drone with gestures was sent to DJI on 17 January 2025 (support ticket #8786801). The original e-mails, with DKIM signatures and SHA-256 checksums, are in [`evidence/`](evidence/).
+
+## Independence and trademarks
+
+This is an independent open-source project. It is not affiliated with, sponsored or endorsed by DJI. DJI, Neo and O4 are trademarks of SZ DJI Technology Co., Ltd.; they are used here only to name the products the project refers to.
+
+## License
+
+Code: [Apache License 2.0](LICENSE). The files in `evidence/` are not covered by the license (see [NOTICE](NOTICE)).
+
+Author: Rafail Aital ([Aital_Ra](https://www.youtube.com/@Aital_Ra)).

@@ -1,0 +1,43 @@
+
+# version
+# Betaflight / STM32F405 (F405) 2025.12.1 Feb  7 2026 / 06:11:20 (85d201376) MSP API: 1.47
+# config rev: 46f5576
+
+# start the command batch
+batch start
+
+# reset configuration to default settings
+defaults nosave
+
+board_name SPEEDYBEEF405AIO
+manufacturer_id SPBE
+mcu_id 004700343034510330333939
+signature 
+
+# feature
+feature OSD
+
+profile 0
+
+profile 1
+
+profile 2
+
+profile 3
+
+# restore original profile selection
+profile 0
+
+rateprofile 0
+
+rateprofile 1
+
+rateprofile 2
+
+rateprofile 3
+
+# restore original rateprofile selection
+rateprofile 0
+
+# save configuration
+save

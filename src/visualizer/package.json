@@ -1,0 +1,14 @@
+{
+  "name": "gesture-cine-control-visualizer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Web visualizer for the NEO Gesture AI simulator: three.js + WebSocket (server: visualizer/server.py)",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "cd .. && PYTHONPATH=. python3 -m visualizer.server",
+    "test": "cd .. && PYTHONPATH=. python3 tests/test_visualizer.py"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

@@ -1,0 +1,3 @@
+# Required dependencies: exactly what the code and tests import unconditionally.
+# The tests (src/run_tests.py) and CI need only this file.
+numpy>=1.24

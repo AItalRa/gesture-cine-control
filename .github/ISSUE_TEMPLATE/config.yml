@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/AItalRa/gesture-cine-control/blob/main/CONTRIBUTING.md
+    about: How to run the tests, where things are, what must never be committed.
+  - name: Gesture specification
+    url: https://github.com/AItalRa/gesture-cine-control/blob/main/docs/GESTURES_SPEC.md
+    about: The author's description of the gestures. Read it before proposing a gesture change.

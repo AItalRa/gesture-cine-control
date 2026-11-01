@@ -1,0 +1,55 @@
+
+# version
+# Betaflight / STM32F405 (S405) 4.5.1 Dec  2 2024 / 03:19:29 (77d01ba3b) MSP API: 1.46
+# config rev: cb1d3ac
+
+# start the command batch
+batch start
+
+# reset configuration to default settings
+defaults nosave
+
+board_name SPEEDYBEEF405AIO
+manufacturer_id SPBE
+mcu_id 0035001a3034510b33363232
+signature 
+
+# feature
+feature GPS
+feature TELEMETRY
+feature LED_STRIP
+feature OSD
+
+# serial
+serial 1 64 115200 57600 0 115200
+serial 2 131073 115200 57600 0 115200
+serial 4 2 115200 57600 0 115200
+serial 5 0 115200 57600 0 115200
+
+# master
+set acc_calibration = 5,40,-22,1
+
+profile 0
+
+profile 1
+
+profile 2
+
+profile 3
+
+# restore original profile selection
+profile 0
+
+rateprofile 0
+
+rateprofile 1
+
+rateprofile 2
+
+rateprofile 3
+
+# restore original rateprofile selection
+rateprofile 0
+
+# save configuration
+save

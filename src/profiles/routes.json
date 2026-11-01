@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "description": "Mobile Node routing table: destination address \"type/number\" → transport and endpoint. The gesture-cine-control project's own scheme (the format and numbering are ours). The endpoints are examples, to be configured for the real network.",
+  "local_address": {"type": "mobile_node", "number": 1},
+  "device_types": {
+    "0": "broadcast",
+    "1": "mobile_node",
+    "2": "flight_controller",
+    "3": "camera_drone",
+    "4": "simulator",
+    "5": "ground_station",
+    "6": "reasoning"
+  },
+  "routes": [
+    {
+      "dst": {"type": "flight_controller", "number": 1},
+      "via": "serial",
+      "endpoint": "/dev/ttyUSB0@115200",
+      "profile": "fpv_f405",
+      "comment": "SpeedyBee F405 AIO (Betaflight 2025.12.1, MSP API 1.47): MSP 115200 on UART4 (pads T4/R4) or USB VCP; the bridge is msp_bridge/ (MspBridge + SerialTransport), not verified on the board."
+    },
+    {
+      "dst": {"type": "flight_controller", "number": "*"},
+      "via": "udp",
+      "endpoint": "192.168.4.1:14550",
+      "comment": "Other flight controllers — via a UDP bridge (Wi-Fi)."
+    },
+    {
+      "dst": {"type": "camera_drone", "number": 1},
+      "via": "vendor_app",
+      "endpoint": null,
+      "profile": "neo2",
+      "comment": "DJI Neo 2: no control API (the Mobile SDK does not support Neo) — commands are only displayed to the operator."
+    },
+    {
+      "dst": {"type": "simulator", "number": "*"},
+      "via": "local",
+      "endpoint": "inproc",
+      "comment": "Python simulator (simulator/) in the same process."
+    },
+    {
+      "dst": {"type": "ground_station", "number": "*"},
+      "via": "udp",
+      "endpoint": "127.0.0.1:14560",
+      "comment": "PC: visualizer / debugging."
+    },
+    {
+      "dst": {"type": "broadcast", "number": 0},
+      "via": "udp",
+      "endpoint": "255.255.255.255:14550",
+      "comment": "Broadcast frames (address 0/0) and v1 frames without an address."
+    },
+    {
+      "dst": "default",
+      "via": "drop",
+      "comment": "Unknown destination — the frame is dropped."
+    }
+  ]
+}

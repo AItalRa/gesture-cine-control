@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NEO Gesture AI — simulator visualizer</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%234cc9f0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <aside id="hud">
+    <header>
+      <h1>NEO Gesture AI · simulator</h1>
+      <div id="conn" class="conn conn--off">no connection</div>
+    </header>
+
+    <section>
+      <h2>State</h2>
+      <dl class="kv">
+        <dt>Time</dt><dd id="st-time">—</dd>
+        <dt>Drone, m</dt><dd id="st-pos">—</dd>
+        <dt>Speed, m/s</dt><dd id="st-vel">—</dd>
+        <dt>Heading / tilt</dt><dd id="st-att">—</dd>
+        <dt>Target, m</dt><dd id="st-target">—</dd>
+        <dt>Distance</dt><dd id="st-dist">—</dd>
+        <dt>Movement</dt><dd id="st-move">—</dd>
+      </dl>
+      <div class="progress"><div id="st-progress" class="progress__bar"></div></div>
+      <div id="st-flags" class="hint"></div>
+    </section>
+
+    <section>
+      <h2>Composition</h2>
+      <div class="score">
+        <span>Thirds</span>
+        <div class="meter"><div id="sc-thirds" class="meter__bar meter__bar--thirds"></div></div>
+        <b id="sc-thirds-v">0.000</b>
+      </div>
+      <div class="score">
+        <span>Golden ratio</span>
+        <div class="meter"><div id="sc-golden" class="meter__bar meter__bar--golden"></div></div>
+        <b id="sc-golden-v">0.000</b>
+      </div>
+      <label class="field">Target framing
+        <select id="framing">
+          <option value="center">frame center</option>
+          <option value="thirds_left">thirds · top-left</option>
+          <option value="thirds_right">thirds · top-right</option>
+          <option value="golden_left">golden ratio · top-left</option>
+          <option value="golden_right">golden ratio · top-right</option>
+        </select>
+      </label>
+      <div id="st-inframe" class="hint">—</div>
+    </section>
+
+    <section>
+      <h2>Movements</h2>
+      <div class="buttons">
+        <button data-cmd="push_in" title="Push-in: a smooth approach to the target (key 1)">Push-in</button>
+        <button data-cmd="sweep" title="Sweep: an arc around the target (key 2)">Sweep</button>
+        <button data-cmd="pull_out" title="Pull-out: a smooth retreat (key 3)">Pull-out</button>
+        <button data-cmd="demo" title="The demo schedule from main.py (key D)">main.py demo</button>
+        <button data-cmd="toggle_pause" id="btn-pause" title="Pause / resume (space)">Pause</button>
+        <button data-cmd="reset" title="Reset the scene (key R)">Reset</button>
+      </div>
+      <details>
+        <summary>Movement parameters</summary>
+        <label class="field">Push-in: final distance, m <input id="p-pushin-dist" type="number" value="2" step="0.1" min="0.1"></label>
+        <label class="field">Pull-out: final distance, m <input id="p-pullout-dist" type="number" value="8" step="0.1" min="0.1"></label>
+        <label class="field">Sweep: arc, ° <input id="p-sweep-arc" type="number" value="90" step="5"></label>
+        <label class="field">Duration, s <input id="p-duration" type="number" value="3" step="0.5" min="0.1"></label>
+      </details>
+    </section>
+
+    <section>
+      <h2>Target (person)</h2>
+      <div class="xyz">
+        <input id="t-x" type="number" step="0.1" value="3" aria-label="X">
+        <input id="t-y" type="number" step="0.1" value="3" aria-label="Y">
+        <input id="t-z" type="number" step="0.1" value="1.8" aria-label="Z">
+        <button id="t-apply">Apply</button>
+      </div>
+      <div class="hint">The point of interest (the head). The figure stands on the ground below it.</div>
+    </section>
+
+    <section class="legend">
+      <h2>Legend</h2>
+      <ul>
+        <li><i style="--c:#4cc9f0"></i>flown trajectory</li>
+        <li><i class="dashed" style="--c:#e9ecef"></i>active movement plan</li>
+        <li><i style="--c:#7fb3d5"></i>camera field of view (70°, 16:9)</li>
+        <li><i style="--c:#4cc9f0"></i>thirds grid</li>
+        <li><i style="--c:#f4c95d"></i>golden ratio grid</li>
+        <li><i style="--c:#ff7a59"></i>target · person</li>
+      </ul>
+      <div class="hint">Mouse: rotate, wheel: zoom, right button: pan.</div>
+    </section>
+
+    <pre id="log" class="log"></pre>
+  </aside>
+
+  <div id="pov" aria-label="Drone camera view">
+    <svg id="grid" viewBox="-1 -1 2 2" preserveAspectRatio="none"></svg>
+    <div id="pov-marker" class="marker" hidden></div>
+    <div class="pov-label" id="pov-label">drone camera · 70° · 16:9</div>
+  </div>
+
+  <div id="banner" hidden></div>
+
+  <script type="module" src="/static/app.js"></script>
+  <script>
+    // A clear message if three.js is not installed (`npm install` is needed in the visualizer/ folder).
+    fetch('/vendor/three/package.json', { cache: 'no-store' })
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); })
+      .catch(() => {
+        const b = document.getElementById('banner');
+        b.hidden = false;
+        b.textContent = 'three.js not found: run `npm install` in the visualizer/ folder and restart the server.';
+      });
+  </script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "profile_id": "fpv_f405",
+  "display_name": "Own FPV quadcopter «Master 3X» — SpeedyBee F405 AIO, Betaflight 2025.12.1",
+  "device_type": "flight_controller",
+  "address": {"type": "flight_controller", "number": 1},
+  "control_api": "msp",
+  "control_path": "msp_over_serial",
+  "hardware": {
+    "board_name": "SPEEDYBEEF405AIO",
+    "manufacturer_id": "SPBE",
+    "mcu": "STM32F405",
+    "mcu_id": "0035001a3034510b33363232",
+    "firmware": "Betaflight 2025.12.1 (85d201376), MSP API 1.47 — backups of 27.01 and 07.02.2026; the 26.01.2026 dump was 4.5.2 (024f8e13d), MSP API 1.46",
+    "msp_api_version": "1.47",
+    "craft_name": "Master 3X",
+    "mixer": "QUADX",
+    "motor_protocol": "DSHOT300",
+    "dshot_bidir": true,
+    "receiver": "SBUS (serialrx_provider), UART2 (RX pad with an inverter), 16 channels, map AETR1234",
+    "serial_ports": {
+      "USB_VCP": "MSP (Configurator)",
+      "UART1": "MSP by default (target config: MSP_UART = USART1) — per the ArduPilot wiki the on-board pins are taken by the BT module, a free pad may not exist",
+      "UART2": "RX_SERIAL (SBUS), RX only (PD6)",
+      "UART3": "MSP + VTX_MSP (131073) — digital VTX, OSD via MSP DisplayPort",
+      "UART4": "FREE (function 0): pads T4/R4, pins PC10/PC11 — the recommended port for the onboard computer",
+      "UART5": "GPS (u-blox), PC12/PD2",
+      "UART6": "FREE (function 0): PC6/PC7 — the stock RC-in per the target config (SERIALRX_UART = USART6), the author moved the receiver to UART2"
+    },
+    "msp_baud": 115200,
+    "features": ["RX_SERIAL", "GPS", "OSD", "AIRMODE", "ANTI_GRAVITY"],
+    "blackbox": "SPIFLASH, blackbox_sample_rate 1/2, GPS logging off",
+    "gps": {"provider": "UBLOX", "rescue_min_sats": 8, "allow_arming_without_fix": true},
+    "aux": {
+      "ARM": "AUX4 (channel 8) 1800–2100",
+      "ANGLE": "AUX1 1375–1675", "HORIZON": "AUX1 900–1200",
+      "FAILSAFE": "AUX2 1800–2100", "BEEPER": "AUX2 900–1200", "BEEPER MUTE": "AUX2 1350–1650",
+      "GPS RESCUE": "AUX3 1800–2100", "FLIP OVER AFTER CRASH": "AUX5 1800–2100",
+      "MSP OVERRIDE": "NOT ASSIGNED (msp_override_channels_mask = 0 in the dump) — see the instructions in AGENTS.md"
+    }
+  },
+  "msp": {
+    "uart": "UART4",
+    "baud": 115200,
+    "channel_map": "AETR1234",
+    "override_mask": 11,
+    "override_mask_note": "11 = 0b1011 = roll, pitch, yaw (channels 1, 2, 4 with AETR); throttle stays with the pilot. The full Betaflight guide variant is 15. The value must match set msp_override_channels_mask on the flight controller.",
+    "channel_count": 8,
+    "rate_hz": 50,
+    "rx_min_usec": 885,
+    "rx_max_usec": 2115,
+    "failsafe_throttle_us": null,
+    "arm_aux_channel": 4,
+    "msp_override_aux_channel": null,
+    "msp_override_aux_channel_note": "Proposal: AUX6 (channel 10) — aux 8 50 5 1800 2100 0 0; requires a free switch on the transmitter",
+    "companion_death_behaviour": "Betaflight 4.5.x/2025.12.x holds the last MSP values indefinitely; channels return to the transmitter only via the MSP OVERRIDE switch (official guide, see sources)"
+  },
+  "capabilities": {
+    "flight_control_api": true,
+    "msp_bridge_implemented": true,
+    "msp_bridge_verified_on_hardware": false,
+    "telemetry_api": true,
+    "battery_telemetry": true,
+    "video_stream_api": false,
+    "gps": true,
+    "gps_rescue": true,
+    "altitude_hold": true,
+    "position_hold": true,
+    "osd": true,
+    "blackbox": true,
+    "native_gesture_control": false,
+    "obstacle_sensing": false
+  },
+  "mode_support": {
+    "DRONY": "planned",
+    "ROCKET": "planned",
+    "ORBIT": "planned",
+    "FOLLOW": "planned"
+  },
+  "dangerous_modes": ["ORBIT", "ROCKET"],
+  "battery": {
+    "chemistry": "LiPo HV (vbat_max_cell_voltage 4.35 V)",
+    "cell_count": null,
+    "cell_max_voltage": 4.35,
+    "cell_full_voltage": 4.10,
+    "cell_warning_voltage": 3.60,
+    "cell_min_voltage": 3.40,
+    "battery_meter": "ADC (vbat_scale 99, vbat_divider 9, force_battery_cell_count 0 = auto-detect)",
+    "low_warning_percent": 30,
+    "critical_percent": 15,
+    "dangerous_mode_min_percent": 35,
+    "hysteresis_percent": 5,
+    "policy_note": "Cell voltages come from the Betaflight dump (vbat_full/warning/min_cell_voltage). Percentages are project policy. If the percentage is not provided, it is estimated linearly between cell_min (0 %) and cell_full (100 %) and marked as an estimate. The telemetry source is msp_bridge (MSP_BATTERY_STATE / MSP_ANALOG)."
+  },
+  "failsafe": {
+    "on_low": "WARN",
+    "on_critical": "LAND",
+    "unknown_battery": "BLOCK_DANGEROUS",
+    "telemetry_timeout_s": 2.0,
+    "link_loss": "Betaflight: failsafe_procedure GPS-RESCUE, failsafe_switch_mode STAGE2, failsafe_delay 1.5 s, failsafe_off_delay 1.0 s; msp_override_failsafe = OFF (loss of the RC link → failsafe even with override active)",
+    "note": "The RC link loss fail-safe is performed by the flight controller itself (GPS Rescue). Our layer is responsible for prohibiting ORBIT/ROCKET at low charge and the LAND command at critical charge. Loss of the companion's command source → msp_bridge sends a neutral frame (NEUTRAL_HOLD)."
+  },
+  "sources": [
+    "betaflight-dumps/BTFL_cli_MASTER_3X_20260126_154216_SPEEDYBEEF405AIOdump.txt — Betaflight 4.5.2 «dump all» of 26.01.2026 (board_name, features, serial, aux, map, rxfail, vbat_*, failsafe_*, gps_rescue_*, msp_override_channels_mask = 0, msp_override_failsafe = OFF, rx_min_usec 885 / rx_max_usec 2115)",
+    "betaflight-dumps/BTFL_cli_MASTER_3X_20260126_154330_SPEEDYBEEF405AIOdiff.txt — 4.5.2 «diff all» (user differences from defaults)",
+    "betaflight-dumps/BTFL_cli_backup_MASTER_3X_20260127_080722_SPEEDYBEEF405AIO.txt, betaflight-dumps/BTFL_cli_backup_20260207_081315_SPEEDYBEEF405AIO.txt — Betaflight 2025.12.1 backups (MSP API 1.47): serial UART2 64 / UART3 131073 / UART5 2 / UART6 0, aux 0..7",
+    "github.com/betaflight/config, branch 2025.12-config, configs/SPEEDYBEEF405AIO/config.h — pins UART1..UART6, MSP_UART = USART1, SERIALRX_UART = USART6",
+    "github.com/ArduPilot/ardupilot_wiki common-speedybeef405aio.rst — UART1 is internal to the board to the BT module, UART2 RX only (inverted SBUS pad), UART4 «User», UART5 GPS, UART6 RC-in",
+    "github.com/betaflight/betaflight.com docs/wiki/guides/current/MSP-Companion-Computer-Control.md (betaflight.com/docs/wiki/guides/current/MSP-Companion-Computer-Control) — MSP OVERRIDE, mask, channel order, behavior when the companion dies",
+    "github.com/betaflight/betaflight, branch 2025.12-maintenance: src/main/msp/msp_protocol.h, msp.c, msp_serial.c, msp_box.c, rx/msp.c, rx/msp_override.c, rx/rx.c, config/config.c"
+  ],
+  "unverified": [
+    "The msp_bridge is NOT verified on a real board: only the flight controller simulator (msp_bridge/fc_sim.py) and tests",
+    "The presence of external pads T4/R4 (UART4) and a free T1/R1 on this board revision — per the ArduPilot wiki and the target config; the SpeedyBee manual is unavailable from the environment",
+    "Whether the 2025.12 CLI accepts the numeric form «serial 3 …» (the backups use names «serial UART4 …») — not verified",
+    "Mapping of port numbers in «serial N …» → USB VCP (20), UART1 (0), UART2 (1), UART3 (2), UART4 (3), UART5 (4), UART6 (5) — per io/serial.h (legacy identifiers)",
+    "Port function 131073 = MSP | VTX_MSP — per serialPortFunction_e from io/serial.h (bits 0 and 17)",
+    "The betaflight-dumps contain backups of a second SPEEDYBEEF405AIO board (mcu_id 004700343034510330333939, unnamed) — the profile describes the «Master 3X» board"
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "profile_id": "neo2",
+  "display_name": "DJI Neo 2 — closed camera platform (no control API)",
+  "device_type": "camera_drone",
+  "address": {
+    "type": "camera_drone",
+    "number": 1
+  },
+  "control_api": "none",
+  "control_path": "vendor_app_only",
+  "capabilities": {
+    "flight_control_api": false,
+    "telemetry_api": false,
+    "battery_telemetry": false,
+    "video_stream_api": false,
+    "mobile_sdk_supported": false,
+    "palm_takeoff_landing": true,
+    "native_gesture_control": true,
+    "obstacle_sensing": true,
+    "subject_tracking": true,
+    "vendor_quickshots": true
+  },
+  "mode_support": {
+    "DRONY": "vendor_app",
+    "ROCKET": "vendor_app",
+    "ORBIT": "vendor_app",
+    "FOLLOW": "vendor_app"
+  },
+  "dangerous_modes": [
+    "ORBIT",
+    "ROCKET"
+  ],
+  "battery": {
+    "chemistry": "Li-ion (nominal 7.16 V)",
+    "cell_count": 2,
+    "capacity_mah": 1606,
+    "energy_wh": 11.5,
+    "nominal_voltage_v": 7.16,
+    "max_charge_voltage_v": 8.6,
+    "cell_full_voltage": 4.3,
+    "cell_warning_voltage": null,
+    "cell_min_voltage": null,
+    "low_warning_percent": 30,
+    "critical_percent": 15,
+    "dangerous_mode_min_percent": 40,
+    "hysteresis_percent": 5,
+    "policy_note": "Thresholds in percent are project policy, NOT manufacturer data. We have no charge telemetry (no API): the operator enters the percentage from the DJI Fly app screen. Without data, or with stale data, the dangerous modes ORBIT/ROCKET are prohibited."
+  },
+  "failsafe": {
+    "on_low": "WARN",
+    "on_critical": "LAND",
+    "unknown_battery": "BLOCK_DANGEROUS",
+    "telemetry_timeout_s": 60.0,
+    "link_loss": "vendor_managed",
+    "note": "Landing/RTH on link loss and low battery are performed by the DJI firmware; our fail-safe only prevents starting dangerous modes and records a LAND event as a recommendation to the operator."
+  },
+  "facts": {
+    "takeoff_weight_g": 151,
+    "weight_with_transceiver_g": 160,
+    "max_flight_time_min": 19,
+    "max_tracking_speed_mps": 12,
+    "transmission": "Wi-Fi 6 directly with the phone (up to 500 m) or O4 via the optional transmitter",
+    "sensing": "LiDAR + monocular front camera, IR sensors downward, omnidirectional obstacle detection (per reviews)"
+  },
+  "sources": [
+    "store.dji.com (DJI Neo 2 Intelligent Flight Battery): 1606 mAh, 11.5 Wh, 7.16 V nominal, 8.6 V max charge, ~46 g — obtained via web search on 2026-11-01",
+    "techradar.com/cameras/drones/dji-neo-2-review: 160 g with the transmitter, up to 19 min of flight",
+    "yugatech.com/spec/dji-neo-2: 151 g / 160 g with the transmitter, O4 (optional), Wi-Fi 6 up to 500 m",
+    "t3.com/tech/drones/dji-neo-2-review: LiDAR + monocular sensor in front, IR downward, omnidirectional obstacle detection",
+    "cined.com (?p=403483): omnidirectional obstacle detection, LiDAR in front",
+    "heliguy.com (DJI Neo 2 review top 10 features): QuickShots Dronie/Circle/Rocket/Spotlight/Helix/Boomerang, tracking up to 12 m/s, palm takeoff/landing, gesture control",
+    "github.com/dji-sdk/Mobile-SDK-Android-V5: Neo / Neo 2 are absent from the list of supported models (see MEMORY.md, Stage 5 blocker)"
+  ],
+  "unverified": [
+    "cell_count=2 and cell_full_voltage=4.3 are derived from the 7.16 V nominal and 8.6 V max charge — not officially confirmed",
+    "The official page www.dji.com/neo-2/specs is unavailable from the development environment (network policy) — data was taken from stores and reviews",
+    "The low/critical/dangerous thresholds in percent are project policy, not DJI Fly values"
+  ]
+}
