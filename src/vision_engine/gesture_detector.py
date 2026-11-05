@@ -21,7 +21,8 @@ Primary source: ``docs/GESTURES_SPEC.md`` (the author's verbatim text + decision
   hand (inversely proportional) and/or from the wrist z of the pose; the signed rotation is computed
   in the (x, depth) plane after axis normalization. A "clock face" circle (in the frame plane)
   is also counted, but the horizontal one is the main one.
-* FOLLOW: left fist + right hand grabs the left wrist; when the hands overlap
+* FOLLOW: left fist raised + the right fist at the same level on the other side held ~1 s (author's decision 05.11.2026;
+  the old "grab the left wrist" merged the two hands for MediaPipe); when the hands overlap
   MediaPipe may lose one of them for several frames, so there is a frame tolerance.
 
 Coordinate system as in MediaPipe: x to the right, y DOWN (normalized to the frame), hand z is
@@ -75,6 +76,11 @@ class GestureDetector:
     # ---------------------------------------------------------------- COMMAND
     COMMAND_HOLD_SECONDS = 3.0          # fist is held for 3 s (per the author's text)
     COMMAND_RAISE_MARGIN_TORSO = 0.05   # "arm raised": wrist above the shoulder by at least 0.05 torso lengths
+    COMMAND_GRACE_FRAMES = 5            # the fist may be mis-read / lost for up to 5 consecutive frames (~0.15 s)
+                                        # without restarting the 3 s count. On real MediaPipe output the fist
+                                        # flickers for 1-2 frames (clip DJI_20261105095429_0001_D: COMMAND fired
+                                        # 3.9-6.4 s after the fist went up instead of 3 s). A fist withdrawn for
+                                        # longer (16 and 32 frames in the same clip) still restarts the count.
 
     # ------------------------------------------------------------------ DRONY
     DRONY_WINDOW_FRAMES = 20            # palm trajectory window (~0.67 s at 30 fps)
@@ -89,8 +95,14 @@ class GestureDetector:
     DRONY_MIN_STRAIGHTNESS = 0.7        # |displacement| / path length >= 0.7: a sweep, not wandering
 
     # ----------------------------------------------------------------- ROCKET
-    # Palm flat like a "paper plane" (FLAT_PALM_MAX_TIP_SPREAD_RATIO) and facing DOWN (PALM_FACING_MAX_ANGLE_DEG).
+    # Palm flat like a "paper plane" (FLAT_PALM_MAX_TIP_SPREAD_RATIO), facing down or the camera — not the sky
+    # (PALM_FACING_MAX_ANGLE_DEG; author's decisions items 5 and 9).
     ROCKET_MAX_TILT_DEG = 30.0          # wrist path deviates from vertical by <= 30 degrees
+    ROCKET_MIN_AXIS_TILT_DEG = 60.0     # at the top the fingers point up / at the drone: the hand axis (wrist -> middle
+                                        # base, in 3D when hand z is available) is >= 60 degrees from the image horizontal.
+                                        # The DRONY "airplane wing" is <= 60 degrees (DRONY_MAX_AXIS_TILT_DEG): the first
+                                        # half of a diagonal DRONY sweep is near-vertical and ends above the head, and
+                                        # fired ROCKET twice on the author's real clip (DJI_20261105095429_0001_D)
     ROCKET_MIN_RISE_NO_POSE = 0.2       # without pose: wrist rise >= 0.2 of the frame (previous behavior)
     ROCKET_START_MAX_ABOVE_SHOULDER_TORSO = 0.3  # start "from the chest": not above the shoulder by more than 0.3 torso
     ROCKET_ABOVE_HEAD_MARGIN_TORSO = 0.1         # finish "above the head": wrist above the nose by >= 0.1 torso (~ top of the head)
@@ -110,25 +122,37 @@ class GestureDetector:
                                         # |corr(v, du)| >= 0.5 rejects a sway + noise on the second axis
     ORBIT_MAX_STEP_RATIO = 0.45         # mean step between neighboring points / mean radius <= 0.45:
                                         # a smooth trajectory (>= 14 points per turn); a noisy one gives ~0.6 and higher
-    ORBIT_MAX_DIST_TO_FIST = 4.0        # circle center is no farther than 4 hand sizes from the left fist
+    ORBIT_MAX_DIST_TO_FIST = 8.0        # circle center is no farther than 8 hand sizes from the left fist
+                                        # (was 4: a real person draws the circle in front of the right shoulder,
+                                        # ~5.7 hand sizes from the raised left fist in clip DJI_20261105095429_0001_D)
+    ORBIT_MIN_TAIL_FRAMES = 25          # image-plane check also on trailing sub-windows of 25.. frames (~0.8 s):
+    ORBIT_TAIL_STEP_FRAMES = 5          # one turn by a real person took ~1-1.5 s (25-50 frames at 33 fps)
     ORBIT_FOCAL_NORMALIZED = 0.8        # focal length as a fraction of frame width (HFOV ~ 64 degrees): depth dz/S = f*(1/s - 1/s_ref)
     ORBIT_DEPTH_SMOOTH_FRAMES = 3       # moving average of x and depth before estimating the rotation
                                         # (do not smooth more: size noise starts to look like smooth depth)
     ORBIT_MIN_DEPTH_ASPECT = 0.5        # depth range / x range >= 0.5: for a horizontal circle ~ 1,
                                         # for a left-right sway with size noise ~ 0.2-0.4
     ORBIT_POSE_Z_MIN_VALID_SHARE = 0.8  # the pose wrist z is used if >= 80% of the window frames have it
-    ORBIT_POSE_GRACE_FRAMES = 3         # "blinking" of the "finger up" pose without a reset
+    ORBIT_POSE_GRACE_FRAMES = 10        # "blinking" of the "finger up" pose without a reset (~0.3 s;
+                                        # was 3: on real output the finger is mis-read for a few frames at a time)
 
     # ----------------------------------------------------------------- FOLLOW
-    FOLLOW_GRAB_RADIUS_RATIO = 1.2      # left wrist <= 1.2 right-hand sizes from its center/fingertips;
-                                        # the right hand is clenched (fist) at the same time
-    FOLLOW_HOLD_FRAMES = 5              # the grab is held for >= 5 frames (~0.17 s)
-    FOLLOW_GRACE_FRAMES = 10            # one of the hands may disappear (occlusion) for up to 10 consecutive frames
-    FOLLOW_GRACE_MAX_DRIFT_RATIO = 1.5  # meanwhile the visible hand stays <= 1.5 hand sizes from the grab location
+    # Author's decision (05.11.2026, GESTURES_SPEC.md item 8): left fist raised (command mode) + the RIGHT FIST at
+    # the SAME LEVEL on the other side of the body (the fists mirror each other), held ~1 s. The old "grab the
+    # left wrist" is dropped: on real MediaPipe output the two hands merge into one during the grab.
+    FOLLOW_HOLD_FRAMES = 30             # the right fist is held for >= 30 frames (~1 s at 30 fps) ...
+    FOLLOW_WINDOW_FRAMES = 40           # ... within the last 40 frames: short mis-reads of the fist are tolerated,
+                                        # a fist that only flickers (e.g. an ORBIT finger mis-read, ~20 % of frames) is not
+    FOLLOW_GRACE_FRAMES = 10            # the right hand may disappear / be mis-read for up to 10 consecutive frames
+    FOLLOW_LEVEL_TOLERANCE_TORSO = 0.3  # "same level": |y right fist - y left fist| <= 0.3 torso (with pose) ...
+    FOLLOW_LEVEL_TOLERANCE_HANDS = 2.0  # ... or <= 2 right-hand sizes (without pose)
+    FOLLOW_MIN_SEPARATION_TORSO = 0.4   # "other side of the body": the fists are >= 0.4 torso apart horizontally ...
+    FOLLOW_MIN_SEPARATION_HANDS = 3.0   # ... or >= 3 hand sizes (without pose); a fist next to the fist is ORBIT/DRONY territory
 
     def __init__(self):
         self.last_gesture = Gesture.NONE
         self.command_mode_start_time: Optional[float] = None
+        self.command_miss_frames = 0        # consecutive frames without a raised left fist while the count runs
         self.history: List[List[Dict[str, Any]]] = []
         self.max_history = 60
         # Details of the current frame (left_fist, left_fist_raised, pose_available, ...).
@@ -145,6 +169,7 @@ class GestureDetector:
     def reset(self):
         self.last_gesture = Gesture.NONE
         self.command_mode_start_time = None
+        self.command_miss_frames = 0
         self.history = []
         self.last_info = {}
         self.last_gesture_info = {}
@@ -153,6 +178,23 @@ class GestureDetector:
         self._reset_rocket()
         self._reset_orbit()
         self._reset_follow()
+
+    def _reset_windows(self):
+        """A frame without hands: the motion windows restart; the COMMAND count survives short gaps
+        (see ``_command_miss``) and the cooldowns and history are kept."""
+        self._reset_drony()
+        self._reset_rocket()
+        self._reset_orbit()
+        self._reset_follow()
+
+    def _command_miss(self):
+        """A frame without a raised left fist: restart the 3 s count only after COMMAND_GRACE_FRAMES misses."""
+        if self.command_mode_start_time is None:
+            return
+        self.command_miss_frames += 1
+        if self.command_miss_frames > self.COMMAND_GRACE_FRAMES:
+            self.command_mode_start_time = None
+            self.command_miss_frames = 0
 
     # ============================================================ hand geometry
     def _update_history(self, hands: List[LandmarkData]):
@@ -258,18 +300,32 @@ class GestureDetector:
             return 90.0
         return float(np.degrees(np.arctan2(abs(v[1]), abs(v[0]))))
 
+    def _hand_axis_from_horizontal_deg(self, landmarks: np.ndarray) -> float:
+        """Angle of the hand axis (wrist -> middle base) from the image horizontal, 0..90 degrees, in 3D when
+        hand z is informative (fingers pointing at the camera count as steep), otherwise in 2D."""
+        dims = 3 if self._hand_z_informative(landmarks) else 2
+        v = np.asarray(landmarks[MIDDLE_MCP, :dims] - landmarks[WRIST, :dims], dtype=float)
+        n = float(np.linalg.norm(v))
+        if n < 1e-9:
+            return 90.0
+        return float(np.degrees(np.arccos(min(1.0, abs(float(v[0])) / n))))
+
     def _palm_normal(self, hand: Dict[str, Any]) -> Optional[np.ndarray]:
         """Unit palm normal pointing outward (where the palm "looks") from the hand z; None means no z.
 
-        For the right hand (front camera, thumb on the left of the frame):
-        n = (pinky_MCP - wrist) x (index_MCP - wrist); for the left hand it is the opposite.
+        MediaPipe frame: x right, y down, z toward the camera is NEGATIVE (smaller z = closer).
+        For the person's right hand seen by a camera in front of them (not mirrored) the thumb is on
+        the RIGHT of the frame when the palm faces the camera, so
+        n = (index_MCP - wrist) x (pinky_MCP - wrist); for the left hand it is the opposite.
+        Verified on real MediaPipe Hands output (clip DJI_20261105095429_0001_D, O4 Air Unit Pro,
+        right palm facing down: 86 frames "down" / 0 "up" with this order, the reverse with the old one).
         """
         lm = hand["landmarks"]
         if not self._hand_z_informative(lm):
             return None
         a = np.asarray(lm[INDEX_MCP, :3] - lm[WRIST, :3], dtype=float)
         b = np.asarray(lm[PINKY_MCP, :3] - lm[WRIST, :3], dtype=float)
-        n = np.cross(b, a) if hand["side"] != "left" else np.cross(a, b)
+        n = np.cross(a, b) if hand["side"] != "left" else np.cross(b, a)
         norm = float(np.linalg.norm(n))
         if norm < 1e-12:
             return None
@@ -315,6 +371,7 @@ class GestureDetector:
         return {
             "torso": torso,
             "nose_y": float(arr[P.NOSE, 1]) if visible(P.NOSE) else None,
+            "hip_y": float(hip_mid[1]),
             "wrist": {s: arr[w, :2].astype(float) for s, (w, _) in sides.items()},
             "wrist_ok": {s: visible(w, sh) for s, (w, sh) in sides.items()},
             "shoulder_y": {s: float(arr[sh, 1]) for s, (_, sh) in sides.items()},
@@ -418,19 +475,27 @@ class GestureDetector:
         self.rocket_y_start: Optional[float] = None   # compatibility: wrist y at the start of the rise
 
     def _detect_rocket(self, right_hand: Optional[Dict[str, Any]], ctx: Optional[Dict[str, Any]]) -> bool:
-        """ROCKET: a flat "paper plane" palm (fingers together) facing DOWN moves from the chest
-        vertically up and ends above the head (author's decision, GESTURES_SPEC.md item 5).
+        """ROCKET: a flat "paper plane" palm (fingers together) moves from the chest toward the drone and
+        up, ending above the head (author's decisions, GESTURES_SPEC.md items 5 and 9).
 
-        Palm to the sky (old interpretation), toward the camera, spread fingers, or a fist: not ROCKET.
-        Without hand z the palm orientation cannot be checked, so the gesture is counted with ``palm_down_verified: False``.
+        The palm faces down or the drone/camera, depending on the viewing angle (item 9, 05.11.2026);
+        only a palm turned to the sky (the old interpretation), spread fingers or a fist are not ROCKET.
+        Without hand z the orientation cannot be checked: ``palm_down_verified`` / ``palm_orientation`` say so.
         """
         if right_hand is None or not self._is_flat_palm(right_hand):
             self._reset_rocket()
             return False
-        facing_down = self._palm_facing_down(right_hand)
-        if facing_down is False:
+        facing_up = self._palm_facing_up(right_hand)
+        if facing_up is True:
             self._reset_rocket()
             return False
+        facing_down = self._palm_facing_down(right_hand)
+        if facing_down is None:
+            orientation = "unknown"                    # no hand z
+        elif facing_down:
+            orientation = "down"
+        else:
+            orientation = "camera" if self._palm_facing(right_hand, (0.0, 0.0, -1.0)) else "side"
         wx, wy = float(right_hand["wrist"][0]), float(right_hand["wrist"][1])
         side = self._match_pose_wrist(right_hand, ctx)
         start = self.rocket_start
@@ -459,8 +524,12 @@ class GestureDetector:
             success, height_verified = rise > self.ROCKET_MIN_RISE_NO_POSE, False
         if not success:
             return False
-        fired = self._fire({"gesture": Gesture.ROCKET, "height_verified": height_verified,
-                            "palm_down_verified": facing_down is True, "rise": rise})
+        axis_deg = self._hand_axis_from_horizontal_deg(right_hand["landmarks"])
+        if axis_deg < self.ROCKET_MIN_AXIS_TILT_DEG:
+            return False                                   # an "airplane wing" at the top: a DRONY sweep, not a rocket
+        fired = self._fire({"gesture": Gesture.ROCKET, "height_verified": height_verified, "axis_deg": axis_deg,
+                            "palm_down_verified": facing_down is True, "palm_orientation": orientation,
+                            "rise": rise})
         self._reset_rocket()
         return fired
 
@@ -523,6 +592,16 @@ class GestureDetector:
               and self.orbit_step_ratio <= self.ORBIT_MAX_STEP_RATIO
               and abs(rotation) >= self.ORBIT_FULL_TURN - self.ORBIT_TURN_TOLERANCE)
         return ok, rotation, roundness
+
+    def _orbit_tail_lengths(self, n: int) -> List[int]:
+        """Lengths of the trailing sub-windows to check: the whole window, then every ORBIT_TAIL_STEP_FRAMES
+        down to ORBIT_MIN_TAIL_FRAMES."""
+        lengths = [n]
+        k = n - self.ORBIT_TAIL_STEP_FRAMES
+        while k >= max(self.ORBIT_MIN_TAIL_FRAMES, self.ORBIT_MIN_FRAMES):
+            lengths.append(k)
+            k -= self.ORBIT_TAIL_STEP_FRAMES
+        return lengths
 
     def _reset_orbit(self):
         self.orbit_points: List[np.ndarray] = []
@@ -607,9 +686,14 @@ class GestureDetector:
             if ok:
                 plane = "horizontal"
         if plane is None and float(np.ptp(pts[:, 1])) >= self.ORBIT_MIN_Y_RANGE_RATIO * hand:
-            ok, rotation, roundness = self._circle_check(x_units, y_units, normalize=False)
-            if ok:
-                plane = "image"
+            # The whole window first, then its tails: a real circle is ~1-1.5 s, the window is ~3 s, and
+            # the frames before the circle (the hand moving into place) spoil the roundness of the whole
+            # window. Tails shorter than ORBIT_MIN_FRAMES are not checked.
+            for k in self._orbit_tail_lengths(len(pts)):
+                ok, rotation, roundness = self._circle_check(x_units[-k:], y_units[-k:], normalize=False)
+                if ok:
+                    plane = "image"
+                    break
         # telemetry: rotation in the frame plane over the current window
         rel = pts - pts.mean(axis=0)
         self.orbit_angles = [float(a) for a in np.arctan2(rel[:, 1], rel[:, 0])]
@@ -624,58 +708,57 @@ class GestureDetector:
 
     # ==================================================================== FOLLOW
     def _reset_follow(self):
-        self.follow_frames = 0
-        self.follow_grace = 0
-        self.follow_anchor: Optional[Dict[str, Any]] = None
+        self.follow_frames = 0                 # right-fist frames inside the window
+        self.follow_grace = 0                  # consecutive frames without a right fist
+        self.follow_window: List[bool] = []    # last FOLLOW_WINDOW_FRAMES flags "right fist seen"
+
+    def _follow_push(self, fist_seen: bool) -> None:
+        self.follow_window.append(fist_seen)
+        while len(self.follow_window) > self.FOLLOW_WINDOW_FRAMES:
+            self.follow_window.pop(0)
+        self.follow_frames = int(sum(self.follow_window))
 
     def _detect_follow(self, left_hand: Optional[Dict[str, Any]], right_hand: Optional[Dict[str, Any]],
-                       left_ok: bool) -> bool:
-        """FOLLOW: left fist + right hand grabs the left wrist (tolerating occlusion)."""
-        if left_hand is not None and right_hand is not None:
-            # grab = the right hand is clenched (fist): an open palm or a raised finger (ORBIT)
-            # that happens to be near the fist does not count as a grab
-            if not left_ok or not right_hand["is_fist"]:
-                self._reset_follow()
-                return False
-            size = right_hand["size"]
-            if size <= 0.0:
-                return False
-            lm = right_hand["landmarks"]
-            lw = np.asarray(left_hand["wrist"][:2], dtype=float)
-            d = min(float(np.linalg.norm(lw - right_hand["palm_center"])),
-                    float(np.linalg.norm(lw - lm[INDEX_TIP, :2])),
-                    float(np.linalg.norm(lw - lm[THUMB_TIP, :2])))
-            if d > self.FOLLOW_GRAB_RADIUS_RATIO * size:
-                self._reset_follow()
-                return False
-            self.follow_frames += 1
+                       left_ok: bool, ctx: Optional[Dict[str, Any]] = None) -> bool:
+        """FOLLOW: raised left fist + the right fist at the same level on the other side of the body, held ~1 s.
+
+        Counted as FOLLOW_HOLD_FRAMES right-fist frames inside the last FOLLOW_WINDOW_FRAMES frames while the
+        left fist stays raised; the right hand may be lost or mis-read for FOLLOW_GRACE_FRAMES in a row.
+        "Same level" and "other side" are measured between the two palm centers: in torso lengths with a pose
+        (``level_verified: True``), in hand sizes without one.
+        """
+        if not left_ok or left_hand is None:
+            self._reset_follow()
+            return False
+        fist_seen = False
+        level_verified = False
+        if right_hand is not None and right_hand["is_fist"]:
+            lc = np.asarray(left_hand["palm_center"], dtype=float)
+            rc = np.asarray(right_hand["palm_center"], dtype=float)
+            dy, dx = abs(float(rc[1] - lc[1])), abs(float(rc[0] - lc[0]))
+            if ctx is not None:
+                level_verified = True
+                unit, tol, sep = ctx["torso"], self.FOLLOW_LEVEL_TOLERANCE_TORSO, self.FOLLOW_MIN_SEPARATION_TORSO
+            else:
+                unit, tol, sep = right_hand["size"], self.FOLLOW_LEVEL_TOLERANCE_HANDS, self.FOLLOW_MIN_SEPARATION_HANDS
+            fist_seen = unit > 0.0 and dy <= tol * unit and dx >= sep * unit
+        if fist_seen:
             self.follow_grace = 0
-            self.follow_anchor = {"point": lw, "size": size}
         else:
-            # One hand disappeared (occlusion during the grab): continue if the grab has already begun
-            # and the visible hand stayed near the grab location.
-            if self.follow_frames == 0 or self.follow_anchor is None:
+            if self.follow_frames == 0:
                 return False
-            visible = left_hand if left_hand is not None else right_hand
-            if visible is None:
-                self._reset_follow()
-                return False
-            pos = np.asarray(visible["wrist"][:2] if visible is left_hand else visible["palm_center"], dtype=float)
-            drift = float(np.linalg.norm(pos - self.follow_anchor["point"]))
             self.follow_grace += 1
-            if drift > self.FOLLOW_GRACE_MAX_DRIFT_RATIO * self.follow_anchor["size"] \
-                    or self.follow_grace > self.FOLLOW_GRACE_FRAMES:
+            if self.follow_grace > self.FOLLOW_GRACE_FRAMES:
                 self._reset_follow()
                 return False
-            self.follow_frames += 1
-        if self.follow_frames >= self.FOLLOW_HOLD_FRAMES:
+        self._follow_push(fist_seen)
+        if fist_seen and self.follow_frames >= self.FOLLOW_HOLD_FRAMES:
             fired = self._fire({"gesture": Gesture.FOLLOW, "frames": self.follow_frames,
-                                "grace_frames": self.follow_grace})
+                                "window_frames": len(self.follow_window), "level_verified": level_verified})
             self._reset_follow()
             return fired
         return False
 
-    # ================================================================== main
     def detect(self, hands: List[LandmarkData], pose: Any = None) -> str:
         """One frame: hand gestures (21 landmarks per hand), optionally the body pose (33 landmarks).
 
@@ -685,7 +768,8 @@ class GestureDetector:
         self.last_info = {}
         self.cooldowns = {g: n - 1 for g, n in self.cooldowns.items() if n > 1}
         if not hands:
-            self.reset()
+            self._command_miss()
+            self._reset_windows()
             return Gesture.NONE
 
         current_hands = [self._hand_record(h) for h in hands]
@@ -707,7 +791,7 @@ class GestureDetector:
             self._reset_drony()
             self._reset_orbit()
 
-        if self._detect_follow(left_hand, right_hand, left_ok):
+        if self._detect_follow(left_hand, right_hand, left_ok, ctx):
             return Gesture.FOLLOW
 
         if right_hand is not None:
@@ -717,13 +801,14 @@ class GestureDetector:
             self._reset_rocket()
 
         if left_hand is not None and left_ok:
+            self.command_miss_frames = 0
             if self.command_mode_start_time is None:
                 self.command_mode_start_time = time.time()
             elif time.time() - self.command_mode_start_time >= self.COMMAND_HOLD_SECONDS:
                 self._fire({"gesture": Gesture.COMMAND_MODE, "arm_raised_verified": raised is True})
                 return Gesture.COMMAND_MODE
         else:
-            self.command_mode_start_time = None
+            self._command_miss()
 
         self._update_history(hands)
         return Gesture.NONE

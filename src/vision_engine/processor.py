@@ -42,9 +42,12 @@ class VisionProcessor:
         "above the head" for ROCKET, the wrist z for the horizontal ORBIT circle;
       * by SineControl: a single "sit down" signal (sideways -> arm forward -> arm down, a squat reinforces it),
         which is returned immediately as {'intent_name': 'EXECUTE_SINE_LAND', 'command': 'LAND', ...}.
-    If the palm is clearly visible (LandmarkData.confidence >= HAND_CONFIDENCE_THRESHOLD or
-    a legacy gesture string), hand gestures take priority: the frame is treated as empty for SineControl
-    (the sequence is paused, not reset); an executed hand command resets SineControl.
+    If a COMMAND fist is being shown by a clearly visible hand (LandmarkData.confidence >= HAND_CONFIDENCE_THRESHOLD
+    or a legacy gesture string), hand gestures take priority: the frame is treated as empty for SineControl
+    (the sequence is paused, not reset); an executed hand command resets SineControl. A merely visible hand
+    does not pause it: on real MediaPipe output (clip DJI_20261105095429_0001_D) hands hanging at the sides are
+    detected with confidence > 0.9 in 92 % of frames, including the whole "sit down" sequence, so the old rule
+    "any confident hand pauses the pose" made the pose landing unreachable in flight.
     Results mark what was verified: arm_raised_verified, height_verified, palm_down_verified.
 
     Author's decision (chat 01.11.2026): command mode lives while the left fist is shown. If after the 3 s fist
@@ -53,6 +56,8 @@ class VisionProcessor:
     """
     DEFAULT_CONFIDENCE_THRESHOLD = 0.7
     HAND_CONFIDENCE_THRESHOLD = 0.6
+    PRE_COMMAND_GRACE_SECONDS = 0.15     # PRE_COMMAND: the fist may be mis-read/lost for up to this long without restarting the 3 s
+                                         # count (real MediaPipe output flickers for 1-2 frames; see GestureDetector.COMMAND_GRACE_FRAMES)
     COMMAND_FIST_RELEASE_SECONDS = 1.0   # COMMAND_READY: fist not visible/lowered for longer than this without a right-hand command ->
                                          # command mode is cancelled (tolerance for MediaPipe blinking is the session's choice)
 
@@ -65,12 +70,14 @@ class VisionProcessor:
         self.gesture_detector = GestureDetector()
         self.sine_control = sine_control if sine_control is not None else SineControl()
         self.fist_release_timer = 0.0   # COMMAND_READY: how many consecutive seconds the left fist has been not visible/lowered
+        self.fist_gap_timer = 0.0       # PRE_COMMAND: consecutive seconds without the fist inside the 3 s count
         self.last_left_fist = False     # the left fist was counted in the last frame (for cancelling a landing by a "withdrawn fist")
 
     def reset(self):
         self.state = "IDLE"
         self.timer = 0.0
         self.fist_release_timer = 0.0
+        self.fist_gap_timer = 0.0
         self.last_left_fist = False
         self.gesture_detector.reset()
         self.sine_control.reset()
@@ -86,13 +93,13 @@ class VisionProcessor:
 
     def _process_pose(self,
                       visual_input: Optional[Union[str, List[LandmarkData]]],
-                      pose_input: Optional[Any]) -> Optional[Dict[str, Any]]:
+                      pose_input: Optional[Any], hand_priority: bool = False) -> Optional[Dict[str, Any]]:
         """SineControl: the "sit down" intent or None.
 
-        The hand is clearly visible -> the frame is empty for the pose (the sequence is paused and
-        expires by the machine's timeout, but is not reset by a single frame with a hand).
+        hand_priority (a COMMAND fist shown by a clearly visible hand) -> the frame is empty for the pose
+        (the sequence is paused and expires by the machine's timeout, but is not reset by a single such frame).
         """
-        gesture = self.sine_control.update(None if self._hands_confident(visual_input) else pose_input)
+        gesture = self.sine_control.update(None if hand_priority else pose_input)
         if gesture == Gesture.NONE:
             return None
         result = dict(self.sine_control.last_result or {})
@@ -135,7 +142,8 @@ class VisionProcessor:
                 "left_fist": Gesture.COMMAND_MODE,
                 "right_hand_vertical": Gesture.ROCKET,
                 "right_hand_circle": Gesture.ORBIT,
-                "right_hand_grasp_wrist": Gesture.FOLLOW,
+                "right_hand_grasp_wrist": Gesture.FOLLOW,   # legacy name; since 05.11.2026 FOLLOW = mirrored right fist
+                "right_fist": Gesture.FOLLOW,
                 "right_hand_diagonal": Gesture.DRONY,
             }
             return gesture_map.get(visual_input, Gesture.NONE)
@@ -185,7 +193,8 @@ class VisionProcessor:
         command = self._get_command_gesture(visual_input, pose_input)
 
         # ---------- SineControl: body pose (long range) ----------
-        pose_intent = self._process_pose(visual_input, pose_input)
+        pose_intent = self._process_pose(visual_input, pose_input,
+                                         hand_priority=bool(left_fist) and self._hands_confident(visual_input))
         if pose_intent is not None:
             return pose_intent
 
@@ -205,6 +214,7 @@ class VisionProcessor:
             # If left fist is held for 3s → COMMAND_READY
             if left_fist:
                 self.timer += dt
+                self.fist_gap_timer = 0.0
                 if self.timer >= 3.0:
                     self.state = "COMMAND_READY"
                     self.timer = 0.0
@@ -212,6 +222,11 @@ class VisionProcessor:
                     return {"intent_name": "COMMAND_MODE_ENTERED", "gesture": Gesture.COMMAND_MODE,
                             "arm_raised_verified": arm_raised is True}
                 return None
+            # A short gap in the fist (mis-read / lost hand) does not restart the count
+            if self.timer > 0.0 and self.fist_gap_timer + dt <= self.PRE_COMMAND_GRACE_SECONDS:
+                self.fist_gap_timer += dt
+                return None
+            self.fist_gap_timer = 0.0
             # If target was detected and timer passed → legacy ACTIVE_MODE
             if target_found:
                 self.timer += dt

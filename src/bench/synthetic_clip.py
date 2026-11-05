@@ -1,9 +1,10 @@
 """Synthetic "clip" for bench self-checks and tests without MediaPipe: landmarks + labels.
 
 Assembled from the generators ``tests/synthetic_hands.py`` and ``tests/synthetic_pose.py`` (numpy only)
-in the ``bench.landmarks`` format: handedness is written EXACTLY AS MEDIAPIPE WOULD RETURN IT for
-a non-mirrored drone-camera frame (the person's left hand → label "Right"), so that the
-"label → side from pose / from swapping" path is exercised.
+in the ``bench.landmarks`` format: handedness is written as MediaPipe returned it on a real drone-camera
+frame facing the person (clip DJI_20261105095429_0001_D: the person's left hand → label "Left", 93 % of
+hands agree with the pose side), so that the "label → side from pose / from the label" path is exercised.
+``mirrored_labels=True`` writes the opposite labels (a camera that mirrors the picture).
 
 Scenario (30 fps): silence → COMMAND (fist 3.5 s) → ORBIT → silence → COMMAND → DRONY → … → ROCKET →
 … → FOLLOW → silence → SINE_LAND (sideways → arm forward → down → squat) → negatives
@@ -31,10 +32,11 @@ def _gen():
 
 
 def mediapipe_label_for_side(side: str, mirrored: bool = False) -> str:
-    """MediaPipe label for the person's side: the drone camera does not mirror → the person's left hand = "Right"."""
+    """MediaPipe label for the person's side. On a real drone camera facing the person the label equals the
+    person's side (verified 05.11.2026, see the module docstring); ``mirrored`` → the opposite label."""
     if mirrored:
-        return "Left" if side == "left" else "Right"
-    return "Right" if side == "left" else "Left"
+        return "Right" if side == "left" else "Left"
+    return "Left" if side == "left" else "Right"
 
 
 def hand_obs(h: LandmarkData, score: float = 0.95, mirrored: bool = False) -> HandObs:
@@ -119,16 +121,16 @@ def seg_rocket(n: int = 20) -> Segment:
     palm = rocket_palm_normal()
     frames = []
     for t in np.linspace(0.0, 1.0, n):
-        hr = H.make_hand((ROCKET_X, ROCKET_Y0 + t * (ROCKET_Y1 - ROCKET_Y0)), point=(1, 0, 0), palm=palm)
+        hr = H.make_hand((ROCKET_X, ROCKET_Y0 + t * (ROCKET_Y1 - ROCKET_Y0)), point=(0, 0, -1), palm=palm)   # fingers at the drone
         frames.append(([hl, hr], _pose_for([hl, hr])))
     return Segment("rocket", frames, label="ROCKET")
 
 
-def seg_follow(n: int = 8) -> Segment:
+def seg_follow(n: int = 36) -> Segment:
+    """FOLLOW (05.11.2026): the right fist mirrors the raised left fist (same level, other side), held ~1 s."""
     H, _ = _gen()
     hl = H.fist(FIST_XY)
-    lw = hl.landmarks[0, :2]
-    hr = H.fist((lw[0] + 0.02, lw[1]), side="right")
+    hr = H.fist((FIST_XY[0] - 0.24, FIST_XY[1]), side="right")
     return Segment("follow", [([hl, hr], _pose_for([hl, hr])) for _ in range(n)], label="FOLLOW")
 
 

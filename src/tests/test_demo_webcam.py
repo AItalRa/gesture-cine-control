@@ -107,7 +107,7 @@ class TestCommandMode(unittest.TestCase):
     def test_follow_in_command_mode(self):
         self.r.run([([self.hl], self.pose)] * 35)
         lw = self.hl.landmarks[0, :2]
-        hr = fist((lw[0] + 0.02, lw[1]), side="right")           # the right hand grabs the left wrist
+        hr = fist((lw[0] - 0.24, lw[1]), side="right")           # the right fist mirrors the left one (05.11.2026)
         pose = pose_for([self.hl, hr])
         states = self.r.run([([self.hl, hr], pose)] * (GestureDetector.FOLLOW_HOLD_FRAMES + 5))
         self.assertEqual(self.r.intents(states), ["EXECUTE_FOLLOW"])
@@ -195,9 +195,13 @@ class TestInputs(unittest.TestCase):
         self.assertEqual(arr.shape, (33, 4))
         self.assertEqual([h.confidence for h in lds], [0.9, 0.8])
 
-    def test_side_from_swapped_label_without_pose(self):
+    def test_side_from_label_without_pose(self):
+        # without a pose the MediaPipe label is used as is (verified on a drone camera facing the person)
         lds, arr, meta = make_inputs(self.obs, None)
         self.assertIsNone(arr)
+        self.assertEqual([h.side for h in lds], [o.label.lower() for o in self.obs])
+        self.assertEqual({m["side_source"] for m in meta}, {"label"})
+        lds, _, meta = make_inputs(self.obs, None, side_source="label-swapped")
         self.assertEqual([h.side for h in lds], ["left", "right"])
         self.assertEqual({m["side_source"] for m in meta}, {"label-swapped"})
 

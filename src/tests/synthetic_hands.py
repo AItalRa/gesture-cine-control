@@ -51,7 +51,10 @@ def make_hand(center, size=0.065, side="right", fingers="open", spread="together
             if np.linalg.norm(n) > 1e-9:
                 break
     n = _unit(n)
-    u = np.cross(n, v) if side == "right" else np.cross(v, n)  # thumb side
+    # Thumb side. Real chirality (verified on MediaPipe Hands output, clip DJI_20261105095429_0001_D):
+    # the person's right hand with the palm toward a camera in front of them has the thumb on the
+    # RIGHT of the frame (+x): n = (0, 0, -1), v = (0, -1, 0) -> v x n = (+1, 0, 0).
+    u = np.cross(v, n) if side == "right" else np.cross(n, v)
     tip_a = _TIP_A["v" if fingers == "v" else spread]
     local = {}
     for idx, abc in _PALM.items():

@@ -281,6 +281,14 @@ class TestVisionProcessorLand(unittest.TestCase):
         results = [self.proc.process(0.1, self.sd, visual_input=[self.left_fist()], pose_input=f) for f in frames]
         self.assertFalse(any(r and r.get("source") == "pose" for r in results))
 
+    def test_visible_open_hand_does_not_block(self):
+        # real MediaPipe output: hands hanging at the sides are detected in most frames; only a COMMAND fist pauses
+        frames = full_sequence()
+        lm = np.zeros((21, 3)); lm[[8, 12, 16, 20], 1] = -0.2          # four fingertips far from the wrist: an open hand
+        open_hand = LandmarkData(lm, side="left", confidence=0.95)
+        results = [self.proc.process(0.1, self.sd, visual_input=[open_hand], pose_input=f) for f in frames]
+        self.assertEqual(sum(1 for r in results if r and r.get("source") == "pose"), 1)
+
     def test_low_confidence_hand_does_not_block(self):
         frames = full_sequence()
         results = [self.proc.process(0.1, self.sd, visual_input=[self.left_fist(confidence=0.3)], pose_input=f)

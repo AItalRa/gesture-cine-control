@@ -19,9 +19,12 @@ Two points without which an offline run is impossible/inaccurate:
 1. ``GestureDetector`` counts the 3 s of COMMAND using ``time.time()``. The bench replaces the ``time`` module
    inside ``vision_engine.gesture_detector`` with a ``FrameClock`` (time = frame time) for the duration of the run.
    The ``vision_engine`` code is not changed. (Question for the author: it would be better to pass the frame time to ``detect()``.)
-2. MediaPipe handedness assumes a mirrored selfie image; for a drone camera the labels have to be swapped.
-   It is more reliable to match a hand to the pose wrist (``side_source='pose'``, the default);
-   without a pose — ``label-swapped``. The source of the side is written to the log (``*_side_source``).
+2. Hand side. It is most reliable to match a hand to the pose wrist (``side_source='pose'``, the default).
+   Without a pose the MediaPipe label is used AS IS: on real output from a drone camera facing the person
+   (clip DJI_20261105095429_0001_D, O4 Air Unit Pro, mediapipe 1.2.2) the label agreed with the pose side
+   in 93 % of hands (3551 of 3812; 95 % with handedness score >= 0.9), so the "mirrored selfie" swap that the
+   MediaPipe docs suggest is NOT needed for this setup. ``side_source='label-swapped'`` is kept for cameras
+   that do mirror. The source of the side is written to the log (``*_side_source``).
 """
 from __future__ import annotations
 
@@ -194,10 +197,10 @@ def assign_sides(hands: Sequence[HandObs], pose: Optional[np.ndarray], cfg: Repl
         lab = _label_side(h.label)
         if cfg.side_source == "pose" and by_pose[i] is not None:
             out.append((by_pose[i], "pose"))
-        elif cfg.side_source == "label" and lab is not None:
-            out.append((lab, "label"))
-        elif lab is not None:
+        elif cfg.side_source == "label-swapped" and lab is not None:
             out.append((_opposite(lab), "label-swapped"))
+        elif lab is not None:
+            out.append((lab, "label"))            # 'label', or 'pose' without a usable pose
         else:
             out.append((None, "unknown"))
     # two hands on one side: the more confident one stays, the second goes to the free side

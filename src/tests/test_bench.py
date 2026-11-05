@@ -458,18 +458,21 @@ class TestReplay(unittest.TestCase):
         self.assertEqual({r["hands_meta"][0]["side_source"] for r in rows if r["hands_meta"]}, {"pose"})
 
     def test_side_sources(self):
-        swapped = R.Replayer(R.ReplayConfig(side_source="label-swapped", engines=("detector",))).run(CLIP.header, CLIP.frames)
-        self.assertEqual([g for g, _ in events_of(swapped, "detector")], [g for g, _ in events_of(self.result, "detector")])
-        wrong = R.Replayer(R.ReplayConfig(side_source="label", engines=("detector",))).run(CLIP.header, CLIP.frames)
-        self.assertEqual(events_of(wrong, "detector"), [])      # MediaPipe labels "as is" for the drone camera — the wrong sides
+        # labels as on a real drone camera facing the person: "label" as is gives the same events as the pose
+        as_is = R.Replayer(R.ReplayConfig(side_source="label", engines=("detector",))).run(CLIP.header, CLIP.frames)
+        self.assertEqual([g for g, _ in events_of(as_is, "detector")], [g for g, _ in events_of(self.result, "detector")])
+        wrong = R.Replayer(R.ReplayConfig(side_source="label-swapped", engines=("detector",))).run(CLIP.header, CLIP.frames)
+        # swapping the labels of a non-mirroring camera gives the wrong sides: nothing fires except FOLLOW, which is
+        # symmetric by design since 05.11.2026 (two mirrored fists at one level)
+        self.assertEqual([g for g, _ in events_of(wrong, "detector") if g != "FOLLOW"], [])
         mirrored = build_clip(scenario=("silence", "command", "orbit"), mirrored_labels=True)
-        ok = R.Replayer(R.ReplayConfig(side_source="label", engines=("detector",))).run(mirrored.header, mirrored.frames)
+        ok = R.Replayer(R.ReplayConfig(side_source="label-swapped", engines=("detector",))).run(mirrored.header, mirrored.frames)
         self.assertIn("ORBIT", [g for g, _ in events_of(ok, "detector")])
-        # without a pose the side is taken from the label with swapping
-        no_pose = [FrameRecord(f.frame, f.t_s, f.hands, None) for f in mirrored.frames]
-        res = R.Replayer(R.ReplayConfig(side_source="pose", engines=("detector",))).run(mirrored.header, no_pose)
+        # without a pose the side is taken from the label as is
+        no_pose = [FrameRecord(f.frame, f.t_s, f.hands, None) for f in CLIP.frames]
+        res = R.Replayer(R.ReplayConfig(side_source="pose", engines=("detector",))).run(CLIP.header, no_pose)
         srcs = {r["hands_meta"][0]["side_source"] for r in res.rows if r["hands_meta"]}
-        self.assertEqual(srcs, {"label-swapped"})
+        self.assertEqual(srcs, {"label"})
 
     def test_overrides_apply_to_instance_only(self):
         res = R.Replayer(R.ReplayConfig(engines=("detector",), detector_overrides={"ORBIT_MAX_ROUNDNESS": 0.01})).run(
@@ -483,7 +486,8 @@ class TestReplay(unittest.TestCase):
             R.make_sine_config({"nope": 1})
         cfg = R.make_sine_config({"arm_forward_min_reach": 0.9})
         self.assertEqual(cfg.arm_forward_min_reach, 0.9)
-        self.assertEqual(SineControlConfig().arm_forward_min_reach, 0.8)
+        self.assertEqual(SineControlConfig().arm_forward_min_reach, SineControlConfig.arm_forward_min_reach)
+        self.assertNotEqual(SineControlConfig().arm_forward_min_reach, 0.9)   # the default is untouched
 
     def test_camera_sets_focal_and_fps_scale(self):
         cam = camera.make_camera(1920, 1080, 30.0, hfov_deg=90.0)
@@ -624,7 +628,8 @@ class TestMetrics(unittest.TestCase):
 
 # ========================================================================== tune
 class TestTune(unittest.TestCase):
-    GRID = {"sine": {"arm_forward_max_vertical": [0.3, 5.0], "arm_forward_min_reach": [0.8, 0.0]}}
+    REACH = SineControlConfig.arm_forward_min_reach      # the current default (0.6 after the O4 Pro clip)
+    GRID = {"sine": {"arm_forward_max_vertical": [0.3, 5.0], "arm_forward_min_reach": [REACH, 0.0]}}
 
     def test_grid_prefers_zero_landing_fp_then_fewest_changes(self):
         grid = Grid.from_dict(self.GRID)
@@ -634,7 +639,7 @@ class TestTune(unittest.TestCase):
         self.assertEqual(len(results), 4)
         best = results[0]
         self.assertEqual(best.metrics.landing_fp, 0)
-        self.assertEqual(best.sine, {"arm_forward_max_vertical": 0.3, "arm_forward_min_reach": 0.8})
+        self.assertEqual(best.sine, {"arm_forward_max_vertical": 0.3, "arm_forward_min_reach": self.REACH})
         self.assertEqual(count_changed(best.detector, best.sine), 0)
         loose = results[-1]
         self.assertEqual(loose.sine, {"arm_forward_max_vertical": 5.0, "arm_forward_min_reach": 0.0})
@@ -719,8 +724,8 @@ class TestPlots(unittest.TestCase):
 
 class TestSyntheticClip(unittest.TestCase):
     def test_labels_and_handedness_convention(self):
-        self.assertEqual(mediapipe_label_for_side("left"), "Right")
-        self.assertEqual(mediapipe_label_for_side("left", mirrored=True), "Left")
+        self.assertEqual(mediapipe_label_for_side("left"), "Left")               # as on the real drone camera
+        self.assertEqual(mediapipe_label_for_side("left", mirrored=True), "Right")
         self.assertEqual({i.gesture for i in INTERVALS}, {"COMMAND_MODE", "ORBIT", "DRONY", "ROCKET", "FOLLOW", "SINE_LAND"})
         self.assertEqual(sum(1 for i in INTERVALS if i.gesture == "COMMAND_MODE"), 4)
         self.assertTrue(all(f.pose is not None for f in CLIP.frames))

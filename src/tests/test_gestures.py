@@ -21,6 +21,7 @@ from tests.synthetic_pose import make_pose, attach_hand
 # A raised left fist: above the pose's left shoulder (with make_pose() the shoulder is at y ~ 0.20, the torso 0.25).
 FIST_XY = (0.62, 0.12)
 WAIST_XY = (0.62, 0.50)        # fist at the waist: below the shoulder
+MIRROR_R_XY = (0.38, 0.12)     # the right fist mirroring the left one: same level, the other side of the body (FOLLOW)
 SD = {"noise_level": 0.02}
 
 
@@ -116,12 +117,36 @@ class TestCommand(unittest.TestCase):
         self.d.command_mode_start_time = time.time() - 3.1
         self.assertEqual(self.d.detect([raised], pose=pose_for([raised])), Gesture.COMMAND_MODE)
         self.assertTrue(self.d.last_info["arm_raised_verified"])
-        # OLD interpretation: a fist at the waist for 3 s. With a pose it is not a command, the count resets.
+        # OLD interpretation: a fist at the waist for 3 s. With a pose it is not a command; the count
+        # survives COMMAND_GRACE_FRAMES such frames (fist flicker on real output) and then resets.
         waist = fist(WAIST_XY)
         self.d.command_mode_start_time = time.time() - 3.1
+        for _ in range(self.d.COMMAND_GRACE_FRAMES):
+            self.assertEqual(self.d.detect([waist], pose=pose_for([waist])), Gesture.NONE)
+            self.assertIsNotNone(self.d.command_mode_start_time)
         self.assertEqual(self.d.detect([waist], pose=pose_for([waist])), Gesture.NONE)
         self.assertIsNone(self.d.command_mode_start_time)
         self.assertEqual(self.d.last_info["left_fist_raised"], False)
+
+    def test_command_count_survives_short_fist_flicker(self):
+        # real MediaPipe output: the fist is mis-read as an open hand for 1-2 frames; the 3 s count goes on
+        raised = fist(FIST_XY)
+        self.d.command_mode_start_time = time.time() - 2.0
+        start = self.d.command_mode_start_time
+        self.assertEqual(self.d.detect([make_hand(FIST_XY, side="left", fingers="open")], pose=pose_for([raised])), Gesture.NONE)
+        self.assertEqual(self.d.detect([], pose=None), Gesture.NONE)           # a frame without hands
+        self.assertEqual(self.d.command_mode_start_time, start)
+        self.d.command_mode_start_time = time.time() - 3.1
+        self.assertEqual(self.d.detect([raised], pose=pose_for([raised])), Gesture.COMMAND_MODE)
+
+    def test_command_count_restarts_after_long_loss(self):
+        raised = fist(FIST_XY)
+        self.d.command_mode_start_time = time.time() - 2.0
+        for _ in range(self.d.COMMAND_GRACE_FRAMES + 1):
+            self.d.detect([], pose=None)
+        self.assertIsNone(self.d.command_mode_start_time)
+        self.assertEqual(self.d.detect([raised], pose=pose_for([raised])), Gesture.NONE)
+        self.assertAlmostEqual(self.d.command_mode_start_time, time.time(), delta=0.5)
 
     def test_command_mode_without_pose_is_unverified(self):
         self.d.command_mode_start_time = time.time() - 3.1
@@ -283,13 +308,13 @@ class TestDrony(unittest.TestCase):
 
 
 class TestRocket(unittest.TestCase):
-    """ROCKET: a flat "paper plane" palm facing DOWN moves vertically from the chest and ends above the head
-    (author's decision item 5). A palm to the sky is the old wrong interpretation, no longer ROCKET."""
+    """ROCKET: a flat "paper plane" palm moves vertically from the chest toward the drone and ends above the head;
+    the palm faces down or the camera (author's decisions items 5 and 9). A palm to the sky is not ROCKET."""
 
     def setUp(self):
         self.d = GestureDetector()
 
-    def rise(self, y0=0.26, y1=0.04, n=20, palm=(0, 1, 0), point=(1, 0, 0), spread="together",
+    def rise(self, y0=0.26, y1=0.04, n=20, palm=(0, 1, 0), point=(0, 0, -1), spread="together",
              with_z=True, with_pose=True, x_shift=0.0):
         results = []
         for t in np.linspace(0.0, 1.0, n):
@@ -329,21 +354,33 @@ class TestRocket(unittest.TestCase):
         results = self.rise(y0=0.45, y1=0.20)
         self.assertNotIn(Gesture.ROCKET, results)
 
-    def test_vertical_palm_facing_camera_is_not_rocket(self):
+    def test_vertical_palm_facing_camera_is_rocket(self):
+        # author's decision item 9 (05.11.2026): the hand goes toward the drone and up, so from the drone's
+        # angle the palm may face the camera — this is ROCKET too (the author's real clip, 36-38 s)
         results = []
         for t in np.linspace(0.0, 1.0, 20):
             hr = make_hand((0.42, 0.26 + t * (0.04 - 0.26)), point=(0, -1, 0), palm=(0, 0, -1))
             results.append(self.d.detect([hr], pose=pose_for([hr])))
-        self.assertNotIn(Gesture.ROCKET, results)
+        self.assertIn(Gesture.ROCKET, results)
+        self.assertFalse(self.d.last_gesture_info["palm_down_verified"])
+        self.assertEqual(self.d.last_gesture_info["palm_orientation"], "camera")
 
     def test_without_pose_and_depth_is_unverified(self):
-        results = self.rise(y0=0.45, y1=0.10, with_z=False, with_pose=False)
+        results = self.rise(y0=0.45, y1=0.10, with_z=False, with_pose=False, point=(0, -1, 0))   # 2D: fingers up
         self.assertIn(Gesture.ROCKET, results)
         self.assertFalse(self.d.last_gesture_info["height_verified"])
         self.assertFalse(self.d.last_gesture_info["palm_down_verified"])
 
     def test_without_pose_small_rise_is_not_rocket(self):
-        self.assertNotIn(Gesture.ROCKET, self.rise(y0=0.45, y1=0.30, with_z=False, with_pose=False))
+        self.assertNotIn(Gesture.ROCKET, self.rise(y0=0.45, y1=0.30, with_z=False, with_pose=False, point=(0, -1, 0)))
+
+    def test_airplane_wing_at_the_top_is_not_rocket(self):
+        # the near-vertical first half of a diagonal DRONY sweep ends above the head with the hand axis ~45 degrees
+        # from horizontal (an "airplane wing"): on the author's real clip this fired ROCKET twice before the fix
+        results = self.rise(point=(1, 1, 0), x_shift=0.1)
+        self.assertNotIn(Gesture.ROCKET, results)
+        results = self.rise(point=(1, 0, 0))
+        self.assertNotIn(Gesture.ROCKET, results)
 
     def test_slanted_path_is_not_rocket(self):
         self.assertNotIn(Gesture.ROCKET, self.rise(x_shift=0.3))
@@ -362,7 +399,7 @@ class TestRocket(unittest.TestCase):
             proc.process(0.1, SD, visual_input=[hl])
         results = []
         for t in np.linspace(0.0, 1.0, 20):
-            hr = make_hand((0.42, 0.26 + t * (0.04 - 0.26)), point=(1, 0, 0), palm=(0, 1, 0))
+            hr = make_hand((0.42, 0.26 + t * (0.04 - 0.26)), point=(0, 0, -1), palm=(0, 1, 0))   # fingers at the drone
             results.append(proc.process(0.1, SD, visual_input=[hl, hr], pose_input=pose_for([hl, hr])))
         executed = [r for r in results if r and r["intent_name"] == "EXECUTE_ROCKET"]
         self.assertEqual(len(executed), 1)
@@ -538,63 +575,77 @@ class TestOrbit(unittest.TestCase):
 
 
 class TestFollow(unittest.TestCase):
-    """FOLLOW: left fist + right hand grabs the left wrist; tolerance for a hand disappearing."""
+    """FOLLOW (author's decision 05.11.2026): raised left fist + the right fist at the same level on the other side
+    of the body (mirrored fists), held ~1 s."""
+
+    HOLD = GestureDetector.FOLLOW_HOLD_FRAMES
 
     def setUp(self):
         self.d = GestureDetector()
         self.hl = fist(FIST_XY)
-        lw = self.hl.landmarks[0, :2]
-        self.hr = fist((lw[0] + 0.02, lw[1]), side="right")   # the right fist/grab on the left wrist
+        self.hr = fist(MIRROR_R_XY, side="right")
 
-    def test_grab_requires_hold(self):
-        results = [self.d.detect([self.hl, self.hr]) for _ in range(GestureDetector.FOLLOW_HOLD_FRAMES + 3)]
-        self.assertEqual(results.index(Gesture.FOLLOW), GestureDetector.FOLLOW_HOLD_FRAMES - 1)
+    def test_mirrored_fists_held_fire_once(self):
+        results = [self.d.detect([self.hl, self.hr]) for _ in range(self.HOLD + 10)]
+        self.assertEqual(results.index(Gesture.FOLLOW), self.HOLD - 1)
         self.assertEqual(results.count(Gesture.FOLLOW), 1)
-        self.assertNotIn(Gesture.FOLLOW, results[:GestureDetector.FOLLOW_HOLD_FRAMES - 1])
+        self.assertFalse(self.d.last_gesture_info["level_verified"])    # no pose: measured in hand sizes
 
-    def test_grab_survives_left_hand_loss(self):
-        results = [self.d.detect([self.hl, self.hr]) for _ in range(3)]
-        results += [self.d.detect([self.hr]) for _ in range(4)]          # the left hand is occluded
+    def test_with_pose_level_is_verified(self):
+        pose = pose_for([self.hl, self.hr])
+        results = [self.d.detect([self.hl, self.hr], pose=pose) for _ in range(self.HOLD + 2)]
         self.assertIn(Gesture.FOLLOW, results)
-        self.assertGreater(self.d.last_gesture_info["grace_frames"], 0)
+        self.assertTrue(self.d.last_gesture_info["level_verified"])
 
-    def test_grab_survives_right_hand_loss(self):
-        results = [self.d.detect([self.hl, self.hr]) for _ in range(3)]
-        results += [self.d.detect([self.hl]) for _ in range(4)]          # the right hand is occluded
-        self.assertIn(Gesture.FOLLOW, results)
+    def test_right_fist_at_another_level_is_not_follow(self):
+        for y in (0.32, 0.50, 0.95):                                # chest, waist, hanging arm
+            d = GestureDetector()
+            low = fist((MIRROR_R_XY[0], y), side="right")
+            results = [d.detect([self.hl, low], pose=pose_for([self.hl, low])) for _ in range(self.HOLD + 10)]
+            self.assertNotIn(Gesture.FOLLOW, results, y)
 
-    def test_lost_hand_drifting_away_resets(self):
-        self.d.detect([self.hl, self.hr])
-        far = fist((self.hr.landmarks[0, 0] + 0.3, self.hr.landmarks[0, 1]), side="right")
-        results = [self.d.detect([far]) for _ in range(12)]
+    def test_right_fist_next_to_the_left_one_is_not_follow(self):
+        near = fist((FIST_XY[0] - 0.05, FIST_XY[1]), side="right")  # same level but on the same side (next to the fist)
+        results = [self.d.detect([self.hl, near], pose=pose_for([self.hl, near])) for _ in range(self.HOLD + 10)]
         self.assertNotIn(Gesture.FOLLOW, results)
+
+    def test_short_loss_of_the_right_hand_is_tolerated(self):
+        results = [self.d.detect([self.hl, self.hr]) for _ in range(10)]
+        results += [self.d.detect([self.hl]) for _ in range(GestureDetector.FOLLOW_GRACE_FRAMES)]
+        results += [self.d.detect([self.hl, self.hr]) for _ in range(self.HOLD)]
+        self.assertIn(Gesture.FOLLOW, results)
+
+    def test_long_loss_of_the_right_hand_resets(self):
+        [self.d.detect([self.hl, self.hr]) for _ in range(10)]
+        [self.d.detect([self.hl]) for _ in range(GestureDetector.FOLLOW_GRACE_FRAMES + 1)]
         self.assertEqual(self.d.follow_frames, 0)
 
-    def test_single_frame_is_not_follow(self):
-        self.assertEqual(self.d.detect([self.hl, self.hr]), Gesture.NONE)
-
-    def test_open_right_hand_near_wrist_is_not_follow(self):
-        lw = self.hl.landmarks[0, :2]
-        open_right = make_hand((lw[0] + 0.02, lw[1]))
-        self.assertNotIn(Gesture.FOLLOW, [self.d.detect([self.hl, open_right]) for _ in range(10)])
-
-    def test_right_fist_far_from_wrist_is_not_follow(self):
-        lw = self.hl.landmarks[0, :2]
-        far = fist((lw[0] + 0.2, lw[1]), side="right")
-        self.assertNotIn(Gesture.FOLLOW, [self.d.detect([self.hl, far]) for _ in range(10)])
-
-    def test_requires_raised_fist_with_pose(self):
-        hl = fist(WAIST_XY)
-        lw = hl.landmarks[0, :2]
-        hr = fist((lw[0] + 0.02, lw[1]), side="right")
-        results = [self.d.detect([hl, hr], pose=pose_for([hl, hr])) for _ in range(10)]
+    def test_flickering_fist_is_not_follow(self):
+        # an ORBIT finger mis-read as a fist in ~1 frame out of 4 never accumulates the hold inside the window
+        idx = index_up(MIRROR_R_XY)
+        results = [self.d.detect([self.hl, self.hr if i % 4 == 0 else idx]) for i in range(4 * self.HOLD)]
         self.assertNotIn(Gesture.FOLLOW, results)
+
+    def test_open_right_hand_is_not_follow(self):
+        open_right = make_hand(MIRROR_R_XY)
+        self.assertNotIn(Gesture.FOLLOW, [self.d.detect([self.hl, open_right]) for _ in range(self.HOLD + 5)])
+
+    def test_requires_raised_left_fist_with_pose(self):
+        hl = fist(WAIST_XY)
+        hr = fist((MIRROR_R_XY[0], WAIST_XY[1]), side="right")       # two fists at the waist: not raised
+        results = [self.d.detect([hl, hr], pose=pose_for([hl, hr])) for _ in range(self.HOLD + 5)]
+        self.assertNotIn(Gesture.FOLLOW, results)
+
+    def test_lowering_the_left_fist_resets(self):
+        [self.d.detect([self.hl, self.hr]) for _ in range(10)]
+        self.d.detect([make_hand(FIST_XY, side="left", fingers="open"), self.hr])
+        self.assertEqual(self.d.follow_frames, 0)
 
     def test_processor_executes_follow(self):
         proc = VisionProcessor(0.7)
         for _ in range(31):
             proc.process(0.1, SD, visual_input=[self.hl])
-        results = [proc.process(0.1, SD, visual_input=[self.hl, self.hr]) for _ in range(8)]
+        results = [proc.process(0.1, SD, visual_input=[self.hl, self.hr]) for _ in range(self.HOLD + 5)]
         executed = [r for r in results if r and r["intent_name"] == "EXECUTE_FOLLOW"]
         self.assertEqual(len(executed), 1)
 
@@ -631,6 +682,24 @@ class TestVisionProcessorFSM(unittest.TestCase):
             self.proc.process(0.1, SD, visual_input=[h])
         self.assertEqual(self.proc.state, "COMMAND_READY")
 
+    def test_fist_count_survives_a_short_gap(self):
+        # real MediaPipe output: the fist is lost for one frame (30 ms) — the 3 s count is not restarted
+        h = fist(FIST_XY)
+        for _ in range(20):
+            self.proc.process(0.1, SD, visual_input=[h])
+        self.proc.process(0.03, SD, visual_input=[])
+        self.assertEqual(self.proc.state, "PRE_COMMAND")
+        for _ in range(11):
+            self.proc.process(0.1, SD, visual_input=[h])
+        self.assertEqual(self.proc.state, "COMMAND_READY")
+
+    def test_fist_count_restarts_after_a_long_gap(self):
+        h = fist(FIST_XY)
+        for _ in range(20):
+            self.proc.process(0.1, SD, visual_input=[h])
+        self.proc.process(0.5, SD, visual_input=[])
+        self.assertEqual(self.proc.state, "IDLE")
+
     def test_legacy_target_tracking(self):
         for _ in range(4):
             self.proc.process(0.5, SD, [{"label": "target_drone", "confidence": 0.9}])
@@ -643,6 +712,66 @@ class TestVisionProcessorFSM(unittest.TestCase):
         res = self.proc.process(0.1, SD, visual_input="right_hand_diagonal")
         self.assertEqual(res["intent_name"], "EXECUTE_DRONY")
 
+
+
+class TestRealHandConventions(unittest.TestCase):
+    """Conventions verified on real MediaPipe Hands output (clip DJI_20261105095429_0001_D, issue #5)."""
+
+    def setUp(self):
+        self.d = GestureDetector()
+
+    def test_right_hand_thumb_is_on_the_right_of_the_frame_when_palm_faces_camera(self):
+        # the person's right hand, palm toward the camera, fingers up: thumb tip x > pinky tip x
+        h = make_hand((0.5, 0.5), side="right", fingers="open", spread="spread", palm=(0.0, 0.0, -1.0))
+        self.assertGreater(h.landmarks[4, 0], h.landmarks[20, 0])
+        h = make_hand((0.5, 0.5), side="left", fingers="open", spread="spread", palm=(0.0, 0.0, -1.0))
+        self.assertLess(h.landmarks[4, 0], h.landmarks[20, 0])
+
+    def test_palm_normal_from_real_right_hand_facing_down(self):
+        # real MediaPipe landmarks of the author's right palm facing DOWN (t = 26.64 s of the clip, 4 decimals;
+        # x, y are frame fractions, z relative to the wrist). The old cross-product order gave "up" here.
+        lm = np.array([[0.5192, 0.5883, 0.0], [0.5312, 0.5867, 0.0024], [0.5416, 0.58, 0.0029],
+                       [0.5488, 0.5756, 0.0022], [0.5551, 0.5722, 0.0016], [0.544, 0.5688, 0.0025],
+                       [0.5554, 0.5635, 0.0004], [0.5629, 0.5606, -0.0014], [0.569, 0.5578, -0.0028],
+                       [0.5428, 0.5685, -0.0007], [0.5548, 0.5629, -0.0031], [0.563, 0.5601, -0.005],
+                       [0.57, 0.5569, -0.0065], [0.5412, 0.5702, -0.0042], [0.5527, 0.5648, -0.0062],
+                       [0.5602, 0.5626, -0.0072], [0.5665, 0.56, -0.008], [0.5397, 0.5742, -0.0075],
+                       [0.5476, 0.5708, -0.009], [0.5532, 0.5686, -0.0094], [0.558, 0.5664, -0.0099]])
+        hand = self.d._hand_record(LandmarkData(lm, side="right", confidence=1.0))
+        n = self.d._palm_normal(hand)
+        self.assertIsNotNone(n)
+        self.assertGreater(float(n[1]), 0.0, "normal must point down (+y) for a palm facing the ground")
+        self.assertTrue(self.d._palm_facing_down(hand))
+        self.assertFalse(self.d._palm_facing_up(hand))
+
+
+class TestOrbitTails(unittest.TestCase):
+    def setUp(self):
+        self.d = GestureDetector()
+
+    def test_tail_lengths(self):
+        self.d.ORBIT_MIN_TAIL_FRAMES, self.d.ORBIT_TAIL_STEP_FRAMES = 25, 5
+        self.assertEqual(self.d._orbit_tail_lengths(90), [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25])
+        self.assertEqual(self.d._orbit_tail_lengths(27), [27])
+        self.assertEqual(self.d._orbit_tail_lengths(12), [12])
+
+    def test_circle_after_moving_into_place_is_found_in_the_tail(self):
+        # the hand first travels 30 frames in a straight line (not a circle), then draws one clean circle:
+        # the whole window is not round, the tail is
+        fist_hand = fist(FIST_XY)
+        pose = pose_for([fist_hand])
+        size = 0.03
+        cx, cy, r = FIST_XY[0] - 5.0 * size, FIST_XY[1] + 1.0 * size, 1.5 * size
+        fired = []
+        for i in range(30):
+            x = cx - 3.0 * size + i * (3.0 * size) / 30.0
+            g = self.d.detect([fist_hand, index_up((x, cy + r), size=size)], pose=pose)
+            fired.append(g)
+        for i in range(40):
+            a = 2.0 * np.pi * i / 36.0
+            g = self.d.detect([fist_hand, index_up((cx + r * np.cos(a), cy + r * np.sin(a)), size=size)], pose=pose)
+            fired.append(g)
+        self.assertIn(Gesture.ORBIT, fired)
 
 if __name__ == "__main__":
     unittest.main()

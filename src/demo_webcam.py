@@ -15,8 +15,9 @@ The camera-free logic (``make_inputs`` -> ``GestureDemo.step`` -> ``overlay_line
 and is covered by ``tests/test_demo_webcam.py`` on synthetic landmarks. What is known and not verified:
 
 * The hand side (the PERSON's left/right hand) is taken from the pose by default (``--side-source pose``, as in
-  the bench); without a pose the MediaPipe label is swapped (MediaPipe handedness assumes
-  a mirrored selfie image). ``--mirror`` mirrors ONLY the picture in the window, detection runs on the raw frame.
+  the bench); without a pose the MediaPipe label is used as is (verified on a drone camera facing the person:
+  the label matched the pose side in 93 % of hands; ``--side-source label-swapped`` exists for mirrored
+  cameras). ``--mirror`` mirrors ONLY the picture in the window, detection runs on the raw frame.
 * Time for the 3-second COMMAND hold comes from the frame time (``bench.replay.FrameClock``), so
   ``--video`` runs at the clip's pace, not at the processing pace.
 * Detector windows are set in frames for 30 fps; at a lower camera fps they stretch in time.
@@ -63,7 +64,7 @@ def make_inputs(hands: Sequence[HandObs], pose: Optional[PoseObs], side_source: 
     """MediaPipe observations -> ``VisionProcessor`` inputs (hands with the person's side, pose (33, 4), hand description).
 
     The same logic as in the offline bench (``bench.replay.frame_inputs``): the side comes from the nearest pose wrist,
-    without a pose, from the MediaPipe label flipped for a non-mirrored frame.
+    without a pose, from the MediaPipe label as is.
     """
     cfg = ReplayConfig(side_source=side_source, engines=("processor",))
     rec = FrameRecord(frame=frame, t_s=t_s, hands=list(hands), pose=pose)

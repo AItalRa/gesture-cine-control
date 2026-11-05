@@ -1,0 +1,23 @@
+# Labels for DJI_20261105095429_0001_D (O4 Air Unit Pro on the ground, camera looking up at the author,
+# ~3-4 m, 1440x1080 @ 100 fps; landmarks extracted every 3rd frame with --hand-crop).
+# Boundaries were set from a frame-by-frame review of the video and confirmed by the author (05.11.2026).
+# Format: GESTURE start-end  # comment
+#
+# 0-9 s: setup (controller in hands, adjusting the goggles) — negative.
+COMMAND   9.3-18.4   # left fist raised above the shoulder, held
+ORBIT    11.2-18.0   # right index finger up, horizontal circle next to the fist ("stirring a pot")
+COMMAND  20.4-27.0   # left fist raised
+DRONY    22.3-23.6   # right flat palm (fingers together, palm down) sweeps diagonally up toward the fist
+DRONY    24.9-25.9   # second sweep, same hand position
+COMMAND  28.0-34.5   # left fist raised (the fist relaxes briefly at 29-30 s)
+DRONY    31.2-32.5   # third sweep
+DRONY    32.7-33.7   # fourth sweep
+COMMAND  36.2-38.5   # left fist raised
+ROCKET   36.5-38.2   # right open palm rises vertically from the chest to above the head, palm toward the camera (allowed since item 9, 05.11.2026)
+COMMAND  41.0-43.5   # left fist raised
+# 41.8-43.5: the OLD FOLLOW (right hand grabs the left wrist) — dropped by the author on 05.11.2026 (item 8: two mirrored
+# fists at one level instead); MediaPipe saw one hand during the grab. Left unlabeled = must not fire anything.
+# 44-52 s: hands down, adjusting the goggles, standing — negative.
+SINE_LAND 52.0-59.0  # turn sideways (52-53), right arm forward (54-56), arm down (57), squat (58)
+SINE_LAND 62.0-68.0  # second "sit down": arm forward (63), down (64), forward again (65-66), squat (67)
+# 69-75 s: goggles, controller — negative.
