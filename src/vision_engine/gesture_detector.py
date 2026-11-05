@@ -75,6 +75,11 @@ class GestureDetector:
     # ---------------------------------------------------------------- COMMAND
     COMMAND_HOLD_SECONDS = 3.0          # fist is held for 3 s (per the author's text)
     COMMAND_RAISE_MARGIN_TORSO = 0.05   # "arm raised": wrist above the shoulder by at least 0.05 torso lengths
+    COMMAND_GRACE_FRAMES = 5            # the fist may be mis-read / lost for up to 5 consecutive frames (~0.15 s)
+                                        # without restarting the 3 s count. On real MediaPipe output the fist
+                                        # flickers for 1-2 frames (clip DJI_20261105095429_0001_D: COMMAND fired
+                                        # 3.9-6.4 s after the fist went up instead of 3 s). A fist withdrawn for
+                                        # longer (16 and 32 frames in the same clip) still restarts the count.
 
     # ------------------------------------------------------------------ DRONY
     DRONY_WINDOW_FRAMES = 20            # palm trajectory window (~0.67 s at 30 fps)
@@ -110,14 +115,19 @@ class GestureDetector:
                                         # |corr(v, du)| >= 0.5 rejects a sway + noise on the second axis
     ORBIT_MAX_STEP_RATIO = 0.45         # mean step between neighboring points / mean radius <= 0.45:
                                         # a smooth trajectory (>= 14 points per turn); a noisy one gives ~0.6 and higher
-    ORBIT_MAX_DIST_TO_FIST = 4.0        # circle center is no farther than 4 hand sizes from the left fist
+    ORBIT_MAX_DIST_TO_FIST = 8.0        # circle center is no farther than 8 hand sizes from the left fist
+                                        # (was 4: a real person draws the circle in front of the right shoulder,
+                                        # ~5.7 hand sizes from the raised left fist in clip DJI_20261105095429_0001_D)
+    ORBIT_MIN_TAIL_FRAMES = 25          # image-plane check also on trailing sub-windows of 25.. frames (~0.8 s):
+    ORBIT_TAIL_STEP_FRAMES = 5          # one turn by a real person took ~1-1.5 s (25-50 frames at 33 fps)
     ORBIT_FOCAL_NORMALIZED = 0.8        # focal length as a fraction of frame width (HFOV ~ 64 degrees): depth dz/S = f*(1/s - 1/s_ref)
     ORBIT_DEPTH_SMOOTH_FRAMES = 3       # moving average of x and depth before estimating the rotation
                                         # (do not smooth more: size noise starts to look like smooth depth)
     ORBIT_MIN_DEPTH_ASPECT = 0.5        # depth range / x range >= 0.5: for a horizontal circle ~ 1,
                                         # for a left-right sway with size noise ~ 0.2-0.4
     ORBIT_POSE_Z_MIN_VALID_SHARE = 0.8  # the pose wrist z is used if >= 80% of the window frames have it
-    ORBIT_POSE_GRACE_FRAMES = 3         # "blinking" of the "finger up" pose without a reset
+    ORBIT_POSE_GRACE_FRAMES = 10        # "blinking" of the "finger up" pose without a reset (~0.3 s;
+                                        # was 3: on real output the finger is mis-read for a few frames at a time)
 
     # ----------------------------------------------------------------- FOLLOW
     FOLLOW_GRAB_RADIUS_RATIO = 1.2      # left wrist <= 1.2 right-hand sizes from its center/fingertips;
@@ -129,6 +139,7 @@ class GestureDetector:
     def __init__(self):
         self.last_gesture = Gesture.NONE
         self.command_mode_start_time: Optional[float] = None
+        self.command_miss_frames = 0        # consecutive frames without a raised left fist while the count runs
         self.history: List[List[Dict[str, Any]]] = []
         self.max_history = 60
         # Details of the current frame (left_fist, left_fist_raised, pose_available, ...).
@@ -145,6 +156,7 @@ class GestureDetector:
     def reset(self):
         self.last_gesture = Gesture.NONE
         self.command_mode_start_time = None
+        self.command_miss_frames = 0
         self.history = []
         self.last_info = {}
         self.last_gesture_info = {}
@@ -153,6 +165,23 @@ class GestureDetector:
         self._reset_rocket()
         self._reset_orbit()
         self._reset_follow()
+
+    def _reset_windows(self):
+        """A frame without hands: the motion windows restart; the COMMAND count survives short gaps
+        (see ``_command_miss``) and the cooldowns and history are kept."""
+        self._reset_drony()
+        self._reset_rocket()
+        self._reset_orbit()
+        self._reset_follow()
+
+    def _command_miss(self):
+        """A frame without a raised left fist: restart the 3 s count only after COMMAND_GRACE_FRAMES misses."""
+        if self.command_mode_start_time is None:
+            return
+        self.command_miss_frames += 1
+        if self.command_miss_frames > self.COMMAND_GRACE_FRAMES:
+            self.command_mode_start_time = None
+            self.command_miss_frames = 0
 
     # ============================================================ hand geometry
     def _update_history(self, hands: List[LandmarkData]):
@@ -261,15 +290,19 @@ class GestureDetector:
     def _palm_normal(self, hand: Dict[str, Any]) -> Optional[np.ndarray]:
         """Unit palm normal pointing outward (where the palm "looks") from the hand z; None means no z.
 
-        For the right hand (front camera, thumb on the left of the frame):
-        n = (pinky_MCP - wrist) x (index_MCP - wrist); for the left hand it is the opposite.
+        MediaPipe frame: x right, y down, z toward the camera is NEGATIVE (smaller z = closer).
+        For the person's right hand seen by a camera in front of them (not mirrored) the thumb is on
+        the RIGHT of the frame when the palm faces the camera, so
+        n = (index_MCP - wrist) x (pinky_MCP - wrist); for the left hand it is the opposite.
+        Verified on real MediaPipe Hands output (clip DJI_20261105095429_0001_D, O4 Air Unit Pro,
+        right palm facing down: 86 frames "down" / 0 "up" with this order, the reverse with the old one).
         """
         lm = hand["landmarks"]
         if not self._hand_z_informative(lm):
             return None
         a = np.asarray(lm[INDEX_MCP, :3] - lm[WRIST, :3], dtype=float)
         b = np.asarray(lm[PINKY_MCP, :3] - lm[WRIST, :3], dtype=float)
-        n = np.cross(b, a) if hand["side"] != "left" else np.cross(a, b)
+        n = np.cross(a, b) if hand["side"] != "left" else np.cross(b, a)
         norm = float(np.linalg.norm(n))
         if norm < 1e-12:
             return None
@@ -524,6 +557,16 @@ class GestureDetector:
               and abs(rotation) >= self.ORBIT_FULL_TURN - self.ORBIT_TURN_TOLERANCE)
         return ok, rotation, roundness
 
+    def _orbit_tail_lengths(self, n: int) -> List[int]:
+        """Lengths of the trailing sub-windows to check: the whole window, then every ORBIT_TAIL_STEP_FRAMES
+        down to ORBIT_MIN_TAIL_FRAMES."""
+        lengths = [n]
+        k = n - self.ORBIT_TAIL_STEP_FRAMES
+        while k >= max(self.ORBIT_MIN_TAIL_FRAMES, self.ORBIT_MIN_FRAMES):
+            lengths.append(k)
+            k -= self.ORBIT_TAIL_STEP_FRAMES
+        return lengths
+
     def _reset_orbit(self):
         self.orbit_points: List[np.ndarray] = []
         self.orbit_hand_sizes: List[float] = []
@@ -607,9 +650,14 @@ class GestureDetector:
             if ok:
                 plane = "horizontal"
         if plane is None and float(np.ptp(pts[:, 1])) >= self.ORBIT_MIN_Y_RANGE_RATIO * hand:
-            ok, rotation, roundness = self._circle_check(x_units, y_units, normalize=False)
-            if ok:
-                plane = "image"
+            # The whole window first, then its tails: a real circle is ~1-1.5 s, the window is ~3 s, and
+            # the frames before the circle (the hand moving into place) spoil the roundness of the whole
+            # window. Tails shorter than ORBIT_MIN_FRAMES are not checked.
+            for k in self._orbit_tail_lengths(len(pts)):
+                ok, rotation, roundness = self._circle_check(x_units[-k:], y_units[-k:], normalize=False)
+                if ok:
+                    plane = "image"
+                    break
         # telemetry: rotation in the frame plane over the current window
         rel = pts - pts.mean(axis=0)
         self.orbit_angles = [float(a) for a in np.arctan2(rel[:, 1], rel[:, 0])]
@@ -685,7 +733,8 @@ class GestureDetector:
         self.last_info = {}
         self.cooldowns = {g: n - 1 for g, n in self.cooldowns.items() if n > 1}
         if not hands:
-            self.reset()
+            self._command_miss()
+            self._reset_windows()
             return Gesture.NONE
 
         current_hands = [self._hand_record(h) for h in hands]
@@ -717,13 +766,14 @@ class GestureDetector:
             self._reset_rocket()
 
         if left_hand is not None and left_ok:
+            self.command_miss_frames = 0
             if self.command_mode_start_time is None:
                 self.command_mode_start_time = time.time()
             elif time.time() - self.command_mode_start_time >= self.COMMAND_HOLD_SECONDS:
                 self._fire({"gesture": Gesture.COMMAND_MODE, "arm_raised_verified": raised is True})
                 return Gesture.COMMAND_MODE
         else:
-            self.command_mode_start_time = None
+            self._command_miss()
 
         self._update_history(hands)
         return Gesture.NONE

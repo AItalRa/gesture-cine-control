@@ -116,12 +116,36 @@ class TestCommand(unittest.TestCase):
         self.d.command_mode_start_time = time.time() - 3.1
         self.assertEqual(self.d.detect([raised], pose=pose_for([raised])), Gesture.COMMAND_MODE)
         self.assertTrue(self.d.last_info["arm_raised_verified"])
-        # OLD interpretation: a fist at the waist for 3 s. With a pose it is not a command, the count resets.
+        # OLD interpretation: a fist at the waist for 3 s. With a pose it is not a command; the count
+        # survives COMMAND_GRACE_FRAMES such frames (fist flicker on real output) and then resets.
         waist = fist(WAIST_XY)
         self.d.command_mode_start_time = time.time() - 3.1
+        for _ in range(self.d.COMMAND_GRACE_FRAMES):
+            self.assertEqual(self.d.detect([waist], pose=pose_for([waist])), Gesture.NONE)
+            self.assertIsNotNone(self.d.command_mode_start_time)
         self.assertEqual(self.d.detect([waist], pose=pose_for([waist])), Gesture.NONE)
         self.assertIsNone(self.d.command_mode_start_time)
         self.assertEqual(self.d.last_info["left_fist_raised"], False)
+
+    def test_command_count_survives_short_fist_flicker(self):
+        # real MediaPipe output: the fist is mis-read as an open hand for 1-2 frames; the 3 s count goes on
+        raised = fist(FIST_XY)
+        self.d.command_mode_start_time = time.time() - 2.0
+        start = self.d.command_mode_start_time
+        self.assertEqual(self.d.detect([make_hand(FIST_XY, side="left", fingers="open")], pose=pose_for([raised])), Gesture.NONE)
+        self.assertEqual(self.d.detect([], pose=None), Gesture.NONE)           # a frame without hands
+        self.assertEqual(self.d.command_mode_start_time, start)
+        self.d.command_mode_start_time = time.time() - 3.1
+        self.assertEqual(self.d.detect([raised], pose=pose_for([raised])), Gesture.COMMAND_MODE)
+
+    def test_command_count_restarts_after_long_loss(self):
+        raised = fist(FIST_XY)
+        self.d.command_mode_start_time = time.time() - 2.0
+        for _ in range(self.d.COMMAND_GRACE_FRAMES + 1):
+            self.d.detect([], pose=None)
+        self.assertIsNone(self.d.command_mode_start_time)
+        self.assertEqual(self.d.detect([raised], pose=pose_for([raised])), Gesture.NONE)
+        self.assertAlmostEqual(self.d.command_mode_start_time, time.time(), delta=0.5)
 
     def test_command_mode_without_pose_is_unverified(self):
         self.d.command_mode_start_time = time.time() - 3.1
@@ -631,6 +655,24 @@ class TestVisionProcessorFSM(unittest.TestCase):
             self.proc.process(0.1, SD, visual_input=[h])
         self.assertEqual(self.proc.state, "COMMAND_READY")
 
+    def test_fist_count_survives_a_short_gap(self):
+        # real MediaPipe output: the fist is lost for one frame (30 ms) — the 3 s count is not restarted
+        h = fist(FIST_XY)
+        for _ in range(20):
+            self.proc.process(0.1, SD, visual_input=[h])
+        self.proc.process(0.03, SD, visual_input=[])
+        self.assertEqual(self.proc.state, "PRE_COMMAND")
+        for _ in range(11):
+            self.proc.process(0.1, SD, visual_input=[h])
+        self.assertEqual(self.proc.state, "COMMAND_READY")
+
+    def test_fist_count_restarts_after_a_long_gap(self):
+        h = fist(FIST_XY)
+        for _ in range(20):
+            self.proc.process(0.1, SD, visual_input=[h])
+        self.proc.process(0.5, SD, visual_input=[])
+        self.assertEqual(self.proc.state, "IDLE")
+
     def test_legacy_target_tracking(self):
         for _ in range(4):
             self.proc.process(0.5, SD, [{"label": "target_drone", "confidence": 0.9}])
@@ -643,6 +685,66 @@ class TestVisionProcessorFSM(unittest.TestCase):
         res = self.proc.process(0.1, SD, visual_input="right_hand_diagonal")
         self.assertEqual(res["intent_name"], "EXECUTE_DRONY")
 
+
+
+class TestRealHandConventions(unittest.TestCase):
+    """Conventions verified on real MediaPipe Hands output (clip DJI_20261105095429_0001_D, issue #5)."""
+
+    def setUp(self):
+        self.d = GestureDetector()
+
+    def test_right_hand_thumb_is_on_the_right_of_the_frame_when_palm_faces_camera(self):
+        # the person's right hand, palm toward the camera, fingers up: thumb tip x > pinky tip x
+        h = make_hand((0.5, 0.5), side="right", fingers="open", spread="spread", palm=(0.0, 0.0, -1.0))
+        self.assertGreater(h.landmarks[4, 0], h.landmarks[20, 0])
+        h = make_hand((0.5, 0.5), side="left", fingers="open", spread="spread", palm=(0.0, 0.0, -1.0))
+        self.assertLess(h.landmarks[4, 0], h.landmarks[20, 0])
+
+    def test_palm_normal_from_real_right_hand_facing_down(self):
+        # real MediaPipe landmarks of the author's right palm facing DOWN (t = 26.64 s of the clip, 4 decimals;
+        # x, y are frame fractions, z relative to the wrist). The old cross-product order gave "up" here.
+        lm = np.array([[0.5192, 0.5883, 0.0], [0.5312, 0.5867, 0.0024], [0.5416, 0.58, 0.0029],
+                       [0.5488, 0.5756, 0.0022], [0.5551, 0.5722, 0.0016], [0.544, 0.5688, 0.0025],
+                       [0.5554, 0.5635, 0.0004], [0.5629, 0.5606, -0.0014], [0.569, 0.5578, -0.0028],
+                       [0.5428, 0.5685, -0.0007], [0.5548, 0.5629, -0.0031], [0.563, 0.5601, -0.005],
+                       [0.57, 0.5569, -0.0065], [0.5412, 0.5702, -0.0042], [0.5527, 0.5648, -0.0062],
+                       [0.5602, 0.5626, -0.0072], [0.5665, 0.56, -0.008], [0.5397, 0.5742, -0.0075],
+                       [0.5476, 0.5708, -0.009], [0.5532, 0.5686, -0.0094], [0.558, 0.5664, -0.0099]])
+        hand = self.d._hand_record(LandmarkData(lm, side="right", confidence=1.0))
+        n = self.d._palm_normal(hand)
+        self.assertIsNotNone(n)
+        self.assertGreater(float(n[1]), 0.0, "normal must point down (+y) for a palm facing the ground")
+        self.assertTrue(self.d._palm_facing_down(hand))
+        self.assertFalse(self.d._palm_facing_up(hand))
+
+
+class TestOrbitTails(unittest.TestCase):
+    def setUp(self):
+        self.d = GestureDetector()
+
+    def test_tail_lengths(self):
+        self.d.ORBIT_MIN_TAIL_FRAMES, self.d.ORBIT_TAIL_STEP_FRAMES = 25, 5
+        self.assertEqual(self.d._orbit_tail_lengths(90), [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25])
+        self.assertEqual(self.d._orbit_tail_lengths(27), [27])
+        self.assertEqual(self.d._orbit_tail_lengths(12), [12])
+
+    def test_circle_after_moving_into_place_is_found_in_the_tail(self):
+        # the hand first travels 30 frames in a straight line (not a circle), then draws one clean circle:
+        # the whole window is not round, the tail is
+        fist_hand = fist(FIST_XY)
+        pose = pose_for([fist_hand])
+        size = 0.03
+        cx, cy, r = FIST_XY[0] - 5.0 * size, FIST_XY[1] + 1.0 * size, 1.5 * size
+        fired = []
+        for i in range(30):
+            x = cx - 3.0 * size + i * (3.0 * size) / 30.0
+            g = self.d.detect([fist_hand, index_up((x, cy + r), size=size)], pose=pose)
+            fired.append(g)
+        for i in range(40):
+            a = 2.0 * np.pi * i / 36.0
+            g = self.d.detect([fist_hand, index_up((cx + r * np.cos(a), cy + r * np.sin(a)), size=size)], pose=pose)
+            fired.append(g)
+        self.assertIn(Gesture.ORBIT, fired)
 
 if __name__ == "__main__":
     unittest.main()

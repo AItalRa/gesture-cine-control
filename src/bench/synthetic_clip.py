@@ -1,9 +1,10 @@
 """Synthetic "clip" for bench self-checks and tests without MediaPipe: landmarks + labels.
 
 Assembled from the generators ``tests/synthetic_hands.py`` and ``tests/synthetic_pose.py`` (numpy only)
-in the ``bench.landmarks`` format: handedness is written EXACTLY AS MEDIAPIPE WOULD RETURN IT for
-a non-mirrored drone-camera frame (the person's left hand → label "Right"), so that the
-"label → side from pose / from swapping" path is exercised.
+in the ``bench.landmarks`` format: handedness is written as MediaPipe returned it on a real drone-camera
+frame facing the person (clip DJI_20261105095429_0001_D: the person's left hand → label "Left", 93 % of
+hands agree with the pose side), so that the "label → side from pose / from the label" path is exercised.
+``mirrored_labels=True`` writes the opposite labels (a camera that mirrors the picture).
 
 Scenario (30 fps): silence → COMMAND (fist 3.5 s) → ORBIT → silence → COMMAND → DRONY → … → ROCKET →
 … → FOLLOW → silence → SINE_LAND (sideways → arm forward → down → squat) → negatives
@@ -31,10 +32,11 @@ def _gen():
 
 
 def mediapipe_label_for_side(side: str, mirrored: bool = False) -> str:
-    """MediaPipe label for the person's side: the drone camera does not mirror → the person's left hand = "Right"."""
+    """MediaPipe label for the person's side. On a real drone camera facing the person the label equals the
+    person's side (verified 05.11.2026, see the module docstring); ``mirrored`` → the opposite label."""
     if mirrored:
-        return "Left" if side == "left" else "Right"
-    return "Right" if side == "left" else "Left"
+        return "Right" if side == "left" else "Left"
+    return "Left" if side == "left" else "Right"
 
 
 def hand_obs(h: LandmarkData, score: float = 0.95, mirrored: bool = False) -> HandObs:

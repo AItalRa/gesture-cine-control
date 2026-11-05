@@ -195,9 +195,13 @@ class TestInputs(unittest.TestCase):
         self.assertEqual(arr.shape, (33, 4))
         self.assertEqual([h.confidence for h in lds], [0.9, 0.8])
 
-    def test_side_from_swapped_label_without_pose(self):
+    def test_side_from_label_without_pose(self):
+        # without a pose the MediaPipe label is used as is (verified on a drone camera facing the person)
         lds, arr, meta = make_inputs(self.obs, None)
         self.assertIsNone(arr)
+        self.assertEqual([h.side for h in lds], [o.label.lower() for o in self.obs])
+        self.assertEqual({m["side_source"] for m in meta}, {"label"})
+        lds, _, meta = make_inputs(self.obs, None, side_source="label-swapped")
         self.assertEqual([h.side for h in lds], ["left", "right"])
         self.assertEqual({m["side_source"] for m in meta}, {"label-swapped"})
 

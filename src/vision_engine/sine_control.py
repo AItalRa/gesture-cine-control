@@ -62,7 +62,9 @@ class SineControlConfig:
     max_torso_tilt_deg: float = 45.0       # the person is standing (torso ~ vertical)
     sideways_max_width_ratio: float = 0.35      # entering "sideways": shoulder AND hip width < 0.35 torso (frontal ~ 0.8 / 0.5)
     sideways_keep_max_width_ratio: float = 0.5  # while the arm moves, a turn of up to 0.5 is allowed
-    arm_forward_min_reach: float = 0.8          # |dx wrist-shoulder| >= 0.8 torso (a straight arm in profile ~ 1.1)
+    arm_forward_min_reach: float = 0.6          # |dx wrist-shoulder| >= 0.6 torso (a straight arm in profile ~ 1.1;
+                                                # was 0.8: the author's arm measured 0.65-0.8 torso from a low drone
+                                                # camera, clip DJI_20261105095429_0001_D — bench.tune proposal)
     arm_forward_max_vertical: float = 0.3       # |dy wrist-shoulder| <= 0.3 torso: "at shoulder level"
     arm_forward_min_straightness: float = 0.85  # |shoulder->wrist| / (|shoulder->elbow| + |elbow->wrist|)
     arm_down_min_drop: float = 0.7              # wrist below the shoulder by >= 0.7 torso (a hanging arm ~ 1.1)
