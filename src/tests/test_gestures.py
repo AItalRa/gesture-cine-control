@@ -21,6 +21,7 @@ from tests.synthetic_pose import make_pose, attach_hand
 # A raised left fist: above the pose's left shoulder (with make_pose() the shoulder is at y ~ 0.20, the torso 0.25).
 FIST_XY = (0.62, 0.12)
 WAIST_XY = (0.62, 0.50)        # fist at the waist: below the shoulder
+CHEST_R_XY = (0.42, 0.32)      # the right fist in front of the chest (FOLLOW): wrist between the shoulders (y 0.2) and the hips (y 0.45)
 SD = {"noise_level": 0.02}
 
 
@@ -307,13 +308,13 @@ class TestDrony(unittest.TestCase):
 
 
 class TestRocket(unittest.TestCase):
-    """ROCKET: a flat "paper plane" palm facing DOWN moves vertically from the chest and ends above the head
-    (author's decision item 5). A palm to the sky is the old wrong interpretation, no longer ROCKET."""
+    """ROCKET: a flat "paper plane" palm moves vertically from the chest toward the drone and ends above the head;
+    the palm faces down or the camera (author's decisions items 5 and 9). A palm to the sky is not ROCKET."""
 
     def setUp(self):
         self.d = GestureDetector()
 
-    def rise(self, y0=0.26, y1=0.04, n=20, palm=(0, 1, 0), point=(1, 0, 0), spread="together",
+    def rise(self, y0=0.26, y1=0.04, n=20, palm=(0, 1, 0), point=(0, 0, -1), spread="together",
              with_z=True, with_pose=True, x_shift=0.0):
         results = []
         for t in np.linspace(0.0, 1.0, n):
@@ -353,21 +354,33 @@ class TestRocket(unittest.TestCase):
         results = self.rise(y0=0.45, y1=0.20)
         self.assertNotIn(Gesture.ROCKET, results)
 
-    def test_vertical_palm_facing_camera_is_not_rocket(self):
+    def test_vertical_palm_facing_camera_is_rocket(self):
+        # author's decision item 9 (05.11.2026): the hand goes toward the drone and up, so from the drone's
+        # angle the palm may face the camera — this is ROCKET too (the author's real clip, 36-38 s)
         results = []
         for t in np.linspace(0.0, 1.0, 20):
             hr = make_hand((0.42, 0.26 + t * (0.04 - 0.26)), point=(0, -1, 0), palm=(0, 0, -1))
             results.append(self.d.detect([hr], pose=pose_for([hr])))
-        self.assertNotIn(Gesture.ROCKET, results)
+        self.assertIn(Gesture.ROCKET, results)
+        self.assertFalse(self.d.last_gesture_info["palm_down_verified"])
+        self.assertEqual(self.d.last_gesture_info["palm_orientation"], "camera")
 
     def test_without_pose_and_depth_is_unverified(self):
-        results = self.rise(y0=0.45, y1=0.10, with_z=False, with_pose=False)
+        results = self.rise(y0=0.45, y1=0.10, with_z=False, with_pose=False, point=(0, -1, 0))   # 2D: fingers up
         self.assertIn(Gesture.ROCKET, results)
         self.assertFalse(self.d.last_gesture_info["height_verified"])
         self.assertFalse(self.d.last_gesture_info["palm_down_verified"])
 
     def test_without_pose_small_rise_is_not_rocket(self):
-        self.assertNotIn(Gesture.ROCKET, self.rise(y0=0.45, y1=0.30, with_z=False, with_pose=False))
+        self.assertNotIn(Gesture.ROCKET, self.rise(y0=0.45, y1=0.30, with_z=False, with_pose=False, point=(0, -1, 0)))
+
+    def test_airplane_wing_at_the_top_is_not_rocket(self):
+        # the near-vertical first half of a diagonal DRONY sweep ends above the head with the hand axis ~45 degrees
+        # from horizontal (an "airplane wing"): on the author's real clip this fired ROCKET twice before the fix
+        results = self.rise(point=(1, 1, 0), x_shift=0.1)
+        self.assertNotIn(Gesture.ROCKET, results)
+        results = self.rise(point=(1, 0, 0))
+        self.assertNotIn(Gesture.ROCKET, results)
 
     def test_slanted_path_is_not_rocket(self):
         self.assertNotIn(Gesture.ROCKET, self.rise(x_shift=0.3))
@@ -386,7 +399,7 @@ class TestRocket(unittest.TestCase):
             proc.process(0.1, SD, visual_input=[hl])
         results = []
         for t in np.linspace(0.0, 1.0, 20):
-            hr = make_hand((0.42, 0.26 + t * (0.04 - 0.26)), point=(1, 0, 0), palm=(0, 1, 0))
+            hr = make_hand((0.42, 0.26 + t * (0.04 - 0.26)), point=(0, 0, -1), palm=(0, 1, 0))   # fingers at the drone
             results.append(proc.process(0.1, SD, visual_input=[hl, hr], pose_input=pose_for([hl, hr])))
         executed = [r for r in results if r and r["intent_name"] == "EXECUTE_ROCKET"]
         self.assertEqual(len(executed), 1)
@@ -562,63 +575,69 @@ class TestOrbit(unittest.TestCase):
 
 
 class TestFollow(unittest.TestCase):
-    """FOLLOW: left fist + right hand grabs the left wrist; tolerance for a hand disappearing."""
+    """FOLLOW (author's decision 05.11.2026): raised left fist + the right fist in front of the chest held ~1 s."""
+
+    HOLD = GestureDetector.FOLLOW_HOLD_FRAMES
 
     def setUp(self):
         self.d = GestureDetector()
         self.hl = fist(FIST_XY)
-        lw = self.hl.landmarks[0, :2]
-        self.hr = fist((lw[0] + 0.02, lw[1]), side="right")   # the right fist/grab on the left wrist
+        self.hr = fist(CHEST_R_XY, side="right")                 # the right fist in front of the chest
 
-    def test_grab_requires_hold(self):
-        results = [self.d.detect([self.hl, self.hr]) for _ in range(GestureDetector.FOLLOW_HOLD_FRAMES + 3)]
-        self.assertEqual(results.index(Gesture.FOLLOW), GestureDetector.FOLLOW_HOLD_FRAMES - 1)
+    def test_right_fist_held_fires_once(self):
+        results = [self.d.detect([self.hl, self.hr]) for _ in range(self.HOLD + 10)]
+        self.assertEqual(results.index(Gesture.FOLLOW), self.HOLD - 1)
         self.assertEqual(results.count(Gesture.FOLLOW), 1)
-        self.assertNotIn(Gesture.FOLLOW, results[:GestureDetector.FOLLOW_HOLD_FRAMES - 1])
+        self.assertFalse(self.d.last_gesture_info["height_verified"])    # no pose: height not checked
 
-    def test_grab_survives_left_hand_loss(self):
-        results = [self.d.detect([self.hl, self.hr]) for _ in range(3)]
-        results += [self.d.detect([self.hr]) for _ in range(4)]          # the left hand is occluded
+    def test_with_pose_height_is_verified(self):
+        pose = pose_for([self.hl, self.hr])
+        results = [self.d.detect([self.hl, self.hr], pose=pose) for _ in range(self.HOLD + 2)]
         self.assertIn(Gesture.FOLLOW, results)
-        self.assertGreater(self.d.last_gesture_info["grace_frames"], 0)
+        self.assertTrue(self.d.last_gesture_info["height_verified"])
 
-    def test_grab_survives_right_hand_loss(self):
-        results = [self.d.detect([self.hl, self.hr]) for _ in range(3)]
-        results += [self.d.detect([self.hl]) for _ in range(4)]          # the right hand is occluded
-        self.assertIn(Gesture.FOLLOW, results)
-
-    def test_lost_hand_drifting_away_resets(self):
-        self.d.detect([self.hl, self.hr])
-        far = fist((self.hr.landmarks[0, 0] + 0.3, self.hr.landmarks[0, 1]), side="right")
-        results = [self.d.detect([far]) for _ in range(12)]
+    def test_fist_on_a_hanging_arm_is_not_follow(self):
+        low = fist((0.42, 0.95), side="right")                      # right wrist below the hips
+        pose = pose_for([self.hl, low])
+        results = [self.d.detect([self.hl, low], pose=pose) for _ in range(self.HOLD + 10)]
         self.assertNotIn(Gesture.FOLLOW, results)
+
+    def test_short_loss_of_the_right_hand_is_tolerated(self):
+        results = [self.d.detect([self.hl, self.hr]) for _ in range(10)]
+        results += [self.d.detect([self.hl]) for _ in range(GestureDetector.FOLLOW_GRACE_FRAMES)]
+        results += [self.d.detect([self.hl, self.hr]) for _ in range(self.HOLD)]
+        self.assertIn(Gesture.FOLLOW, results)
+
+    def test_long_loss_of_the_right_hand_resets(self):
+        [self.d.detect([self.hl, self.hr]) for _ in range(10)]
+        [self.d.detect([self.hl]) for _ in range(GestureDetector.FOLLOW_GRACE_FRAMES + 1)]
         self.assertEqual(self.d.follow_frames, 0)
 
-    def test_single_frame_is_not_follow(self):
-        self.assertEqual(self.d.detect([self.hl, self.hr]), Gesture.NONE)
-
-    def test_open_right_hand_near_wrist_is_not_follow(self):
-        lw = self.hl.landmarks[0, :2]
-        open_right = make_hand((lw[0] + 0.02, lw[1]))
-        self.assertNotIn(Gesture.FOLLOW, [self.d.detect([self.hl, open_right]) for _ in range(10)])
-
-    def test_right_fist_far_from_wrist_is_not_follow(self):
-        lw = self.hl.landmarks[0, :2]
-        far = fist((lw[0] + 0.2, lw[1]), side="right")
-        self.assertNotIn(Gesture.FOLLOW, [self.d.detect([self.hl, far]) for _ in range(10)])
-
-    def test_requires_raised_fist_with_pose(self):
-        hl = fist(WAIST_XY)
-        lw = hl.landmarks[0, :2]
-        hr = fist((lw[0] + 0.02, lw[1]), side="right")
-        results = [self.d.detect([hl, hr], pose=pose_for([hl, hr])) for _ in range(10)]
+    def test_flickering_fist_is_not_follow(self):
+        # an ORBIT finger mis-read as a fist in ~1 frame out of 4 never accumulates the hold inside the window
+        idx = index_up(CHEST_R_XY)
+        results = [self.d.detect([self.hl, self.hr if i % 4 == 0 else idx]) for i in range(4 * self.HOLD)]
         self.assertNotIn(Gesture.FOLLOW, results)
+
+    def test_open_right_hand_is_not_follow(self):
+        open_right = make_hand(CHEST_R_XY)
+        self.assertNotIn(Gesture.FOLLOW, [self.d.detect([self.hl, open_right]) for _ in range(self.HOLD + 5)])
+
+    def test_requires_raised_left_fist_with_pose(self):
+        hl = fist(WAIST_XY)
+        results = [self.d.detect([hl, self.hr], pose=pose_for([hl, self.hr])) for _ in range(self.HOLD + 5)]
+        self.assertNotIn(Gesture.FOLLOW, results)
+
+    def test_lowering_the_left_fist_resets(self):
+        [self.d.detect([self.hl, self.hr]) for _ in range(10)]
+        self.d.detect([make_hand(FIST_XY, side="left", fingers="open"), self.hr])
+        self.assertEqual(self.d.follow_frames, 0)
 
     def test_processor_executes_follow(self):
         proc = VisionProcessor(0.7)
         for _ in range(31):
             proc.process(0.1, SD, visual_input=[self.hl])
-        results = [proc.process(0.1, SD, visual_input=[self.hl, self.hr]) for _ in range(8)]
+        results = [proc.process(0.1, SD, visual_input=[self.hl, self.hr]) for _ in range(self.HOLD + 5)]
         executed = [r for r in results if r and r["intent_name"] == "EXECUTE_FOLLOW"]
         self.assertEqual(len(executed), 1)
 

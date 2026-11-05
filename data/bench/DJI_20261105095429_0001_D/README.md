@@ -14,7 +14,7 @@ the MediaPipe landmarks, the labels and the bench reports are.
 ## Sequence
 
 COMMAND + ORBIT (9-18 s) → COMMAND + DRONY ×2 (20-27 s) → COMMAND + DRONY ×2 (28-34 s) →
-COMMAND + ROCKET with the palm toward the camera (36-38 s; by the spec the palm must face DOWN) →
+COMMAND + ROCKET with the palm toward the camera (36-38 s; allowed since item 9) →
 COMMAND + FOLLOW (41-43 s) → "sit down" ×2 (52-59 s, 62-68 s). Negatives: handling the controller and the
 goggles (0-9 s, 44-52 s, 69-75 s).
 
@@ -22,9 +22,10 @@ goggles (0-9 s, 44-52 s, 69-75 s).
 
 | Engine | `main` before this PR (`report_before.md`) | after (`report_after.md`) |
 |---|---|---|
-| raw (detector + SineControl) | recall 0.43: COMMAND 3/5, DRONY 3/4; ORBIT, FOLLOW, ROCKET, SINE_LAND 0 | recall 0.64: COMMAND 4/5, DRONY 3/4, ORBIT 1/1, SINE_LAND 1/2 |
-| processor (production FSM) | recall 0.29: COMMAND 3/5, DRONY 1/4 | recall 0.50: COMMAND 4/5, ORBIT 1/1, DRONY 1/4, SINE_LAND 1/2 |
+| raw (detector + SineControl) | recall 0.43: COMMAND 3/5, DRONY 3/4; ORBIT, FOLLOW, ROCKET, SINE_LAND 0 | recall 0.77: COMMAND 4/5, DRONY 3/4, ORBIT 1/1, ROCKET 1/1, SINE_LAND 1/2 |
+| processor (production FSM) | recall 0.29: COMMAND 3/5, DRONY 1/4 | recall 0.54: COMMAND 4/5, ORBIT 1/1, DRONY 1/4, SINE_LAND 1/2 (ROCKET came before the 3 s window closed) |
 | COMMAND latency (fist up → event) | 3.9-6.4 s | 3.0 s for a cleanly held fist |
+| false positives / false landings | 0 / 0 | 0 / 0 |
 
 What the clip showed (details in `docs/MEMORY.md`, session 05.11.2026):
 
@@ -35,10 +36,13 @@ What the clip showed (details in `docs/MEMORY.md`, session 05.11.2026):
 - **COMMAND:** the fist is mis-read for 1-2 frames at a time; without a grace period the 3 s count restarted.
 - **ORBIT:** the circle is drawn ~5.7 hand sizes from the fist (limit was 4); the horizontal circle is visible in the
   image plane from a low camera; the depth proxy from the hand size is pure noise at this distance (quadrature 0.02-0.05).
-- **FOLLOW** is not found: during the grab MediaPipe returns one hand (the two hands merge), so the detector
-  never sees "right fist near the left wrist". Not fixed.
-- **ROCKET** is not found because the palm faced the camera (the spec requires palm down) — correct by the spec;
-  the gesture needs re-shooting.
+- **FOLLOW (wrist grab)** could not be seen: during the grab MediaPipe returns one hand (the two hands merge).
+  The author changed the gesture (GESTURES_SPEC.md item 8): the right fist in front of the chest, held ~1 s. The
+  interval 41.8–43.5 s is therefore unlabeled (a negative for the new rule); the new FOLLOW needs its own clip.
+- **ROCKET** was shown with the palm toward the camera; the author confirmed this is allowed (item 9: the hand goes
+  toward the drone and up, the angle decides). With that rule the real ROCKET fires at 37.17 s — and the first,
+  near-vertical half of each DRONY sweep fired a false ROCKET, which is why ROCKET now also requires the hand
+  axis to be steep (fingers up / at the drone) at the top, not an "airplane wing".
 - **SINE_LAND:** the arm reach measured 0.65-0.8 torso (threshold was 0.8 → 0.6); the second attempt is lost
   because the squat trips the walking filter; the production FSM additionally never saw the pose because a visible
   hand paused SineControl (hands are visible in 92 % of frames) — changed to "a COMMAND fist pauses".

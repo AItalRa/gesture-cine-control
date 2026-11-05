@@ -121,16 +121,16 @@ def seg_rocket(n: int = 20) -> Segment:
     palm = rocket_palm_normal()
     frames = []
     for t in np.linspace(0.0, 1.0, n):
-        hr = H.make_hand((ROCKET_X, ROCKET_Y0 + t * (ROCKET_Y1 - ROCKET_Y0)), point=(1, 0, 0), palm=palm)
+        hr = H.make_hand((ROCKET_X, ROCKET_Y0 + t * (ROCKET_Y1 - ROCKET_Y0)), point=(0, 0, -1), palm=palm)   # fingers at the drone
         frames.append(([hl, hr], _pose_for([hl, hr])))
     return Segment("rocket", frames, label="ROCKET")
 
 
-def seg_follow(n: int = 8) -> Segment:
+def seg_follow(n: int = 36) -> Segment:
+    """FOLLOW (05.11.2026): the right fist in front of the chest held ~1 s next to the raised left fist."""
     H, _ = _gen()
     hl = H.fist(FIST_XY)
-    lw = hl.landmarks[0, :2]
-    hr = H.fist((lw[0] + 0.02, lw[1]), side="right")
+    hr = H.fist((FIST_XY[0] - 0.2, FIST_XY[1] + 0.20), side="right")   # wrist between the shoulders and the hips
     return Segment("follow", [([hl, hr], _pose_for([hl, hr])) for _ in range(n)], label="FOLLOW")
 
 

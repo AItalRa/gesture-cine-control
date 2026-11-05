@@ -13,9 +13,10 @@ COMMAND  28.0-34.5   # left fist raised (the fist relaxes briefly at 29-30 s)
 DRONY    31.2-32.5   # third sweep
 DRONY    32.7-33.7   # fourth sweep
 COMMAND  36.2-38.5   # left fist raised
-ROCKET   36.5-38.2   # right open palm rises vertically from the chest to above the head; palm faced the CAMERA (not down)
+ROCKET   36.5-38.2   # right open palm rises vertically from the chest to above the head, palm toward the camera (allowed since item 9, 05.11.2026)
 COMMAND  41.0-43.5   # left fist raised
-FOLLOW   41.8-43.5   # right hand grabs the left wrist (MediaPipe sees one hand during the grab)
+# 41.8-43.5: the OLD FOLLOW (right hand grabs the left wrist) — dropped by the author on 05.11.2026 (item 8: right fist in
+# front of the chest instead); MediaPipe saw one hand during the grab. Left unlabeled = must not fire anything.
 # 44-52 s: hands down, adjusting the goggles, standing — negative.
 SINE_LAND 52.0-59.0  # turn sideways (52-53), right arm forward (54-56), arm down (57), squat (58)
 SINE_LAND 62.0-68.0  # second "sit down": arm forward (63), down (64), forward again (65-66), squat (67)

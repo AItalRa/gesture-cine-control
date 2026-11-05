@@ -142,7 +142,8 @@ class VisionProcessor:
                 "left_fist": Gesture.COMMAND_MODE,
                 "right_hand_vertical": Gesture.ROCKET,
                 "right_hand_circle": Gesture.ORBIT,
-                "right_hand_grasp_wrist": Gesture.FOLLOW,
+                "right_hand_grasp_wrist": Gesture.FOLLOW,   # legacy name; since 05.11.2026 FOLLOW = right fist in front of the chest
+                "right_fist": Gesture.FOLLOW,
                 "right_hand_diagonal": Gesture.DRONY,
             }
             return gesture_map.get(visual_input, Gesture.NONE)

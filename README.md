@@ -55,9 +55,9 @@ Full spec: [`docs/GESTURES_SPEC.md`](docs/GESTURES_SPEC.md).
 |---|---|---|
 | COMMAND | left fist raised above the shoulder, held 3 s | enter command mode |
 | ORBIT | left fist held; right index finger up, hand draws a horizontal circle ("stirring a pot") | orbit around the person |
-| ROCKET | right palm flat, fingers together, facing down, moves from the chest to above the head | "Rocket" shot: climb straight up |
+| ROCKET | right palm flat, fingers together, moves from the chest toward the drone and up to above the head (palm down or toward the drone, not to the sky) | "Rocket" shot: climb straight up |
 | DRONY | right flat palm moves diagonally (15–75°) toward the left fist | "Dronie" shot: fly back and up |
-| FOLLOW | right hand grabs the left wrist | follow the person |
+| FOLLOW | right fist in front of the chest, held about 1 s | follow the person |
 | Land | turn sideways, stretch the arm forward, lower it | landing after confirmation, can be cancelled |
 
 ## What works today
@@ -116,9 +116,9 @@ Stand so the camera sees you from the head to the hips. The pose tells the detec
 |---|---|
 | COMMAND | Raise the left fist above the shoulder and hold it for 3 s. The state machine shows `COMMAND_READY`. Every gesture below is read only in this state, and dropping the fist for more than 1 s leaves it. |
 | ORBIT | Keep the fist up. Point the right index finger up and draw a horizontal circle next to the fist, as if stirring a pot. |
-| ROCKET | Keep the fist up. Right palm flat, fingers together, facing down. Move it from the chest straight up to above the head within about 2 s. |
+| ROCKET | Keep the fist up. Right palm flat, fingers together, fingers toward the drone. Move it from the chest straight up to above the head within about 2 s (palm down or toward the camera; not to the sky). |
 | DRONY | Keep the fist up. Right palm flat and horizontal, move it diagonally (15–75°) toward the left fist. |
-| FOLLOW | Keep the fist up. Grab the left wrist with the right hand. |
+| FOLLOW | Keep the fist up. Clench the right fist in front of the chest and hold it for about 1 s. |
 | Land | Hands out of view. Turn sideways to the camera, stretch one arm forward, lower it. `LAND_PENDING` appears; hold the final pose for 3 s to get `SET_ACTION LAND`. |
 | Cancel landing | While `LAND_PENDING` is shown, raise the left fist and drop it. |
 

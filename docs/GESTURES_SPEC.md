@@ -24,7 +24,7 @@ This is the author's verbatim text from 9 June 2026. It takes precedence over an
 | DRONY | Right hand: **outstretched palm "flat like an airplane wing"**, horizontal, **swept diagonally to the side** toward the left fist | `_is_airplane_pose`: index and middle fingers extended, ring and pinky bent (this is a "V", not a palm); motion is not tracked, only the static position on the right-on-the-diagonal is checked | Wrong pose and no motion |
 | ROCKET | Right hand **palm up**, from the chest vertically **above the head** | An open hand rose by 0.2 of the frame | No "palm up" and "above the head" checks |
 | ORBIT ("compass") | Fist held + right hand with a finger extended upward, **circular movements in the horizontal plane** | After the 01.11 fix: circle by the palm center **in the image plane** | A circle in the horizontal plane is seen by a front-facing camera as a flattened ellipse (right-left + toward and away from the camera) — depth estimation is needed |
-| FOLLOW | Left fist + right hand **grabs the left wrist** | Right fist near the left wrist (< 0.1) | Close to the text; when grabbing, the hands occlude each other and MediaPipe may lose a hand |
+| FOLLOW | Left fist + right hand **grabs the left wrist** | Since 05.11.2026 (item 8): raised left fist + the right fist in front of the chest held ~1 s | The wrist grab was dropped by the author: on the real clip MediaPipe merged the two hands |
 | SineControl | **One** signal for long distance: turn sideways → stretch the arm forward → lower it down (can be with a squat) = "sit down" | Three independent gestures: ROTATION and HAND_DOWN without a command, SQUAT = LAND | It should be a signal sequence for landing, not three separate gestures |
 | Recording | Video is not interrupted when scenarios are switched | The FSM does not manage recording | A requirement for the camera control layer |
 | Frame | Do not let the hand cover the face; portrait closer | None | A task for the composition module |
@@ -41,3 +41,11 @@ This is the author's verbatim text from 9 June 2026. It takes precedence over an
 5. **ROCKET** — the right palm is **flat, "flat like an airplane wing", fingers together, palm facing DOWN**; the hand goes from the chest vertically up and ends above the head. The "palm facing the sky" implementation is a mistake and must be fixed.
 6. **DRONY** — count **only a diagonal** sweep of the palm toward the left fist (as it is now, 15–75°). Not a horizontal one.
 7. **"Sit down" signal (SineControl)** — connect it to a real landing command **with confirmation**: landing only after the signal is held, and with the option to cancel before the descent begins.
+
+## Author's decisions (05.11.2026, after the first real clip through the bench)
+
+*Translated from the author's Russian messages in chat.*
+
+8. **FOLLOW** — changed. Not a grab of the left wrist: first the left fist enters command mode, then the **right fist** — "grabbing the object" — is shown **in front of the chest / at shoulder level** and simply held (~1 s). No motion is required. Reason: on the real clip MediaPipe merged the two hands into one during the wrist grab, so the old gesture could not be seen.
+9. **ROCKET** — clarified. The left fist enters command mode, then the right hand **moves toward the drone and up**; therefore, depending on the viewing angle, the palm **may face the camera / the drone**, not only down. A palm turned to the sky is still not ROCKET (item 5).
+
