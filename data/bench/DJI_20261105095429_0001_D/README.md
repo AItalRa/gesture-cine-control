@@ -37,7 +37,7 @@ What the clip showed (details in `docs/MEMORY.md`, session 05.11.2026):
 - **ORBIT:** the circle is drawn ~5.7 hand sizes from the fist (limit was 4); the horizontal circle is visible in the
   image plane from a low camera; the depth proxy from the hand size is pure noise at this distance (quadrature 0.02-0.05).
 - **FOLLOW (wrist grab)** could not be seen: during the grab MediaPipe returns one hand (the two hands merge).
-  The author changed the gesture (GESTURES_SPEC.md item 8): the right fist in front of the chest, held ~1 s. The
+  The author changed the gesture (GESTURES_SPEC.md item 8): the right fist mirrors the raised left one (same level, other side), held ~1 s. The
   interval 41.8–43.5 s is therefore unlabeled (a negative for the new rule); the new FOLLOW needs its own clip.
 - **ROCKET** was shown with the palm toward the camera; the author confirmed this is allowed (item 9: the hand goes
   toward the drone and up, the angle decides). With that rule the real ROCKET fires at 37.17 s — and the first,

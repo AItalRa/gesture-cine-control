@@ -21,7 +21,7 @@ Primary source: ``docs/GESTURES_SPEC.md`` (the author's verbatim text + decision
   hand (inversely proportional) and/or from the wrist z of the pose; the signed rotation is computed
   in the (x, depth) plane after axis normalization. A "clock face" circle (in the frame plane)
   is also counted, but the horizontal one is the main one.
-* FOLLOW: left fist raised + the right fist in front of the chest held ~1 s (author's decision 05.11.2026;
+* FOLLOW: left fist raised + the right fist at the same level on the other side held ~1 s (author's decision 05.11.2026;
   the old "grab the left wrist" merged the two hands for MediaPipe); when the hands overlap
   MediaPipe may lose one of them for several frames, so there is a frame tolerance.
 
@@ -137,15 +137,17 @@ class GestureDetector:
                                         # was 3: on real output the finger is mis-read for a few frames at a time)
 
     # ----------------------------------------------------------------- FOLLOW
-    # Author's decision (05.11.2026, GESTURES_SPEC.md item 8): left fist raised (command mode) + the RIGHT FIST
-    # shown in front of the chest / at shoulder level and held ~1 s. The old "grab the left wrist" is dropped:
-    # on real MediaPipe output the two hands merge into one during the grab (clip DJI_20261105095429_0001_D).
+    # Author's decision (05.11.2026, GESTURES_SPEC.md item 8): left fist raised (command mode) + the RIGHT FIST at
+    # the SAME LEVEL on the other side of the body (the fists mirror each other), held ~1 s. The old "grab the
+    # left wrist" is dropped: on real MediaPipe output the two hands merge into one during the grab.
     FOLLOW_HOLD_FRAMES = 30             # the right fist is held for >= 30 frames (~1 s at 30 fps) ...
     FOLLOW_WINDOW_FRAMES = 40           # ... within the last 40 frames: short mis-reads of the fist are tolerated,
                                         # a fist that only flickers (e.g. an ORBIT finger mis-read, ~20 % of frames) is not
     FOLLOW_GRACE_FRAMES = 10            # the right hand may disappear / be mis-read for up to 10 consecutive frames
-    FOLLOW_MIN_ABOVE_HIP_TORSO = 0.0    # with pose: the right wrist is above the hip line (a hanging arm does not count);
-                                        # without pose the height is not checked (height_verified: False)
+    FOLLOW_LEVEL_TOLERANCE_TORSO = 0.3  # "same level": |y right fist - y left fist| <= 0.3 torso (with pose) ...
+    FOLLOW_LEVEL_TOLERANCE_HANDS = 2.0  # ... or <= 2 right-hand sizes (without pose)
+    FOLLOW_MIN_SEPARATION_TORSO = 0.4   # "other side of the body": the fists are >= 0.4 torso apart horizontally ...
+    FOLLOW_MIN_SEPARATION_HANDS = 3.0   # ... or >= 3 hand sizes (without pose); a fist next to the fist is ORBIT/DRONY territory
 
     def __init__(self):
         self.last_gesture = Gesture.NONE
@@ -718,25 +720,28 @@ class GestureDetector:
 
     def _detect_follow(self, left_hand: Optional[Dict[str, Any]], right_hand: Optional[Dict[str, Any]],
                        left_ok: bool, ctx: Optional[Dict[str, Any]] = None) -> bool:
-        """FOLLOW: raised left fist + the right fist in front of the chest / at shoulder level, held ~1 s.
+        """FOLLOW: raised left fist + the right fist at the same level on the other side of the body, held ~1 s.
 
         Counted as FOLLOW_HOLD_FRAMES right-fist frames inside the last FOLLOW_WINDOW_FRAMES frames while the
         left fist stays raised; the right hand may be lost or mis-read for FOLLOW_GRACE_FRAMES in a row.
-        With pose the right wrist must be above the hip line (``height_verified``); without pose it is not checked.
+        "Same level" and "other side" are measured between the two palm centers: in torso lengths with a pose
+        (``level_verified: True``), in hand sizes without one.
         """
-        if not left_ok:
+        if not left_ok or left_hand is None:
             self._reset_follow()
             return False
         fist_seen = False
-        height_verified = False
+        level_verified = False
         if right_hand is not None and right_hand["is_fist"]:
-            fist_seen = True
-            side = self._match_pose_wrist(right_hand, ctx)
-            if ctx is not None and side is not None:
-                wrist_y = float(ctx["wrist"][side][1])
-                height_verified = True
-                if wrist_y > ctx["hip_y"] - self.FOLLOW_MIN_ABOVE_HIP_TORSO * ctx["torso"]:
-                    fist_seen = False                  # a fist on a hanging arm (below the hips) is not the gesture
+            lc = np.asarray(left_hand["palm_center"], dtype=float)
+            rc = np.asarray(right_hand["palm_center"], dtype=float)
+            dy, dx = abs(float(rc[1] - lc[1])), abs(float(rc[0] - lc[0]))
+            if ctx is not None:
+                level_verified = True
+                unit, tol, sep = ctx["torso"], self.FOLLOW_LEVEL_TOLERANCE_TORSO, self.FOLLOW_MIN_SEPARATION_TORSO
+            else:
+                unit, tol, sep = right_hand["size"], self.FOLLOW_LEVEL_TOLERANCE_HANDS, self.FOLLOW_MIN_SEPARATION_HANDS
+            fist_seen = unit > 0.0 and dy <= tol * unit and dx >= sep * unit
         if fist_seen:
             self.follow_grace = 0
         else:
@@ -749,7 +754,7 @@ class GestureDetector:
         self._follow_push(fist_seen)
         if fist_seen and self.follow_frames >= self.FOLLOW_HOLD_FRAMES:
             fired = self._fire({"gesture": Gesture.FOLLOW, "frames": self.follow_frames,
-                                "window_frames": len(self.follow_window), "height_verified": height_verified})
+                                "window_frames": len(self.follow_window), "level_verified": level_verified})
             self._reset_follow()
             return fired
         return False

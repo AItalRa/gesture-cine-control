@@ -107,7 +107,7 @@ class TestCommandMode(unittest.TestCase):
     def test_follow_in_command_mode(self):
         self.r.run([([self.hl], self.pose)] * 35)
         lw = self.hl.landmarks[0, :2]
-        hr = fist((lw[0] + 0.02, lw[1]), side="right")           # the right hand grabs the left wrist
+        hr = fist((lw[0] - 0.24, lw[1]), side="right")           # the right fist mirrors the left one (05.11.2026)
         pose = pose_for([self.hl, hr])
         states = self.r.run([([self.hl, hr], pose)] * (GestureDetector.FOLLOW_HOLD_FRAMES + 5))
         self.assertEqual(self.r.intents(states), ["EXECUTE_FOLLOW"])

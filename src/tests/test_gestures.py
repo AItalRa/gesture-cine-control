@@ -21,7 +21,7 @@ from tests.synthetic_pose import make_pose, attach_hand
 # A raised left fist: above the pose's left shoulder (with make_pose() the shoulder is at y ~ 0.20, the torso 0.25).
 FIST_XY = (0.62, 0.12)
 WAIST_XY = (0.62, 0.50)        # fist at the waist: below the shoulder
-CHEST_R_XY = (0.42, 0.32)      # the right fist in front of the chest (FOLLOW): wrist between the shoulders (y 0.2) and the hips (y 0.45)
+MIRROR_R_XY = (0.38, 0.12)     # the right fist mirroring the left one: same level, the other side of the body (FOLLOW)
 SD = {"noise_level": 0.02}
 
 
@@ -575,31 +575,38 @@ class TestOrbit(unittest.TestCase):
 
 
 class TestFollow(unittest.TestCase):
-    """FOLLOW (author's decision 05.11.2026): raised left fist + the right fist in front of the chest held ~1 s."""
+    """FOLLOW (author's decision 05.11.2026): raised left fist + the right fist at the same level on the other side
+    of the body (mirrored fists), held ~1 s."""
 
     HOLD = GestureDetector.FOLLOW_HOLD_FRAMES
 
     def setUp(self):
         self.d = GestureDetector()
         self.hl = fist(FIST_XY)
-        self.hr = fist(CHEST_R_XY, side="right")                 # the right fist in front of the chest
+        self.hr = fist(MIRROR_R_XY, side="right")
 
-    def test_right_fist_held_fires_once(self):
+    def test_mirrored_fists_held_fire_once(self):
         results = [self.d.detect([self.hl, self.hr]) for _ in range(self.HOLD + 10)]
         self.assertEqual(results.index(Gesture.FOLLOW), self.HOLD - 1)
         self.assertEqual(results.count(Gesture.FOLLOW), 1)
-        self.assertFalse(self.d.last_gesture_info["height_verified"])    # no pose: height not checked
+        self.assertFalse(self.d.last_gesture_info["level_verified"])    # no pose: measured in hand sizes
 
-    def test_with_pose_height_is_verified(self):
+    def test_with_pose_level_is_verified(self):
         pose = pose_for([self.hl, self.hr])
         results = [self.d.detect([self.hl, self.hr], pose=pose) for _ in range(self.HOLD + 2)]
         self.assertIn(Gesture.FOLLOW, results)
-        self.assertTrue(self.d.last_gesture_info["height_verified"])
+        self.assertTrue(self.d.last_gesture_info["level_verified"])
 
-    def test_fist_on_a_hanging_arm_is_not_follow(self):
-        low = fist((0.42, 0.95), side="right")                      # right wrist below the hips
-        pose = pose_for([self.hl, low])
-        results = [self.d.detect([self.hl, low], pose=pose) for _ in range(self.HOLD + 10)]
+    def test_right_fist_at_another_level_is_not_follow(self):
+        for y in (0.32, 0.50, 0.95):                                # chest, waist, hanging arm
+            d = GestureDetector()
+            low = fist((MIRROR_R_XY[0], y), side="right")
+            results = [d.detect([self.hl, low], pose=pose_for([self.hl, low])) for _ in range(self.HOLD + 10)]
+            self.assertNotIn(Gesture.FOLLOW, results, y)
+
+    def test_right_fist_next_to_the_left_one_is_not_follow(self):
+        near = fist((FIST_XY[0] - 0.05, FIST_XY[1]), side="right")  # same level but on the same side (next to the fist)
+        results = [self.d.detect([self.hl, near], pose=pose_for([self.hl, near])) for _ in range(self.HOLD + 10)]
         self.assertNotIn(Gesture.FOLLOW, results)
 
     def test_short_loss_of_the_right_hand_is_tolerated(self):
@@ -615,17 +622,18 @@ class TestFollow(unittest.TestCase):
 
     def test_flickering_fist_is_not_follow(self):
         # an ORBIT finger mis-read as a fist in ~1 frame out of 4 never accumulates the hold inside the window
-        idx = index_up(CHEST_R_XY)
+        idx = index_up(MIRROR_R_XY)
         results = [self.d.detect([self.hl, self.hr if i % 4 == 0 else idx]) for i in range(4 * self.HOLD)]
         self.assertNotIn(Gesture.FOLLOW, results)
 
     def test_open_right_hand_is_not_follow(self):
-        open_right = make_hand(CHEST_R_XY)
+        open_right = make_hand(MIRROR_R_XY)
         self.assertNotIn(Gesture.FOLLOW, [self.d.detect([self.hl, open_right]) for _ in range(self.HOLD + 5)])
 
     def test_requires_raised_left_fist_with_pose(self):
         hl = fist(WAIST_XY)
-        results = [self.d.detect([hl, self.hr], pose=pose_for([hl, self.hr])) for _ in range(self.HOLD + 5)]
+        hr = fist((MIRROR_R_XY[0], WAIST_XY[1]), side="right")       # two fists at the waist: not raised
+        results = [self.d.detect([hl, hr], pose=pose_for([hl, hr])) for _ in range(self.HOLD + 5)]
         self.assertNotIn(Gesture.FOLLOW, results)
 
     def test_lowering_the_left_fist_resets(self):

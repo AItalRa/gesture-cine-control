@@ -127,10 +127,10 @@ def seg_rocket(n: int = 20) -> Segment:
 
 
 def seg_follow(n: int = 36) -> Segment:
-    """FOLLOW (05.11.2026): the right fist in front of the chest held ~1 s next to the raised left fist."""
+    """FOLLOW (05.11.2026): the right fist mirrors the raised left fist (same level, other side), held ~1 s."""
     H, _ = _gen()
     hl = H.fist(FIST_XY)
-    hr = H.fist((FIST_XY[0] - 0.2, FIST_XY[1] + 0.20), side="right")   # wrist between the shoulders and the hips
+    hr = H.fist((FIST_XY[0] - 0.24, FIST_XY[1]), side="right")
     return Segment("follow", [([hl, hr], _pose_for([hl, hr])) for _ in range(n)], label="FOLLOW")
 
 

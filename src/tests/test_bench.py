@@ -462,7 +462,9 @@ class TestReplay(unittest.TestCase):
         as_is = R.Replayer(R.ReplayConfig(side_source="label", engines=("detector",))).run(CLIP.header, CLIP.frames)
         self.assertEqual([g for g, _ in events_of(as_is, "detector")], [g for g, _ in events_of(self.result, "detector")])
         wrong = R.Replayer(R.ReplayConfig(side_source="label-swapped", engines=("detector",))).run(CLIP.header, CLIP.frames)
-        self.assertEqual(events_of(wrong, "detector"), [])      # swapping the labels of a non-mirroring camera — the wrong sides
+        # swapping the labels of a non-mirroring camera gives the wrong sides: nothing fires except FOLLOW, which is
+        # symmetric by design since 05.11.2026 (two mirrored fists at one level)
+        self.assertEqual([g for g, _ in events_of(wrong, "detector") if g != "FOLLOW"], [])
         mirrored = build_clip(scenario=("silence", "command", "orbit"), mirrored_labels=True)
         ok = R.Replayer(R.ReplayConfig(side_source="label-swapped", engines=("detector",))).run(mirrored.header, mirrored.frames)
         self.assertIn("ORBIT", [g for g, _ in events_of(ok, "detector")])

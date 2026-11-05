@@ -57,7 +57,7 @@ Full spec: [`docs/GESTURES_SPEC.md`](docs/GESTURES_SPEC.md).
 | ORBIT | left fist held; right index finger up, hand draws a horizontal circle ("stirring a pot") | orbit around the person |
 | ROCKET | right palm flat, fingers together, moves from the chest toward the drone and up to above the head (palm down or toward the drone, not to the sky) | "Rocket" shot: climb straight up |
 | DRONY | right flat palm moves diagonally (15–75°) toward the left fist | "Dronie" shot: fly back and up |
-| FOLLOW | right fist in front of the chest, held about 1 s | follow the person |
+| FOLLOW | right fist raised to the same level as the left one, on the other side (mirrored fists), held about 1 s | follow the person |
 | Land | turn sideways, stretch the arm forward, lower it | landing after confirmation, can be cancelled |
 
 ## What works today
@@ -118,7 +118,7 @@ Stand so the camera sees you from the head to the hips. The pose tells the detec
 | ORBIT | Keep the fist up. Point the right index finger up and draw a horizontal circle next to the fist, as if stirring a pot. |
 | ROCKET | Keep the fist up. Right palm flat, fingers together, fingers toward the drone. Move it from the chest straight up to above the head within about 2 s (palm down or toward the camera; not to the sky). |
 | DRONY | Keep the fist up. Right palm flat and horizontal, move it diagonally (15–75°) toward the left fist. |
-| FOLLOW | Keep the fist up. Clench the right fist in front of the chest and hold it for about 1 s. |
+| FOLLOW | Keep the fist up. Raise the right fist to the same level on the other side of your body, mirroring the left one, and hold both for about 1 s. |
 | Land | Hands out of view. Turn sideways to the camera, stretch one arm forward, lower it. `LAND_PENDING` appears; hold the final pose for 3 s to get `SET_ACTION LAND`. |
 | Cancel landing | While `LAND_PENDING` is shown, raise the left fist and drop it. |
 
