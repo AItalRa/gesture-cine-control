@@ -44,7 +44,7 @@
     "baud": 115200,
     "channel_map": "AETR1234",
     "override_mask": 11,
-    "override_mask_note": "11 = 0b1011 = roll, pitch, yaw (channels 1, 2, 4 with AETR); throttle stays with the pilot. The full Betaflight guide variant is 15. The value must match set msp_override_channels_mask on the flight controller.",
+    "override_mask_note": "11 = 0b1011 = roll, pitch, yaw (channels 1, 2, 4 with AETR); throttle stays with the pilot. The full Betaflight guide variant is 15. The value must match set msp_override_channels_mask on the flight controller. The desk test (docs/betaflight/desk_test.md, 06.11.2026) sets the flight controller to 15 (channels 1-4, the author's choice): run the bridge with --mask 15 until failsafe_throttle_us is chosen for flight, then change this value to 15. The bench checklist measures the flight controller's real mask and fails on a mismatch.",
     "channel_count": 8,
     "rate_hz": 50,
     "rx_min_usec": 885,
