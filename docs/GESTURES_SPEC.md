@@ -49,3 +49,11 @@ This is the author's verbatim text from 9 June 2026. It takes precedence over an
 8. **FOLLOW** — changed. Not a grab of the left wrist: first the left fist enters command mode, then the **right fist** — "grabbing the object" — is shown **at the same level as the left fist, on the other side of the body** (the fists mirror each other) and simply held (~1 s). No motion is required. For a test: just mirror the fists at one level on both sides of the body. Reason: on the real clip MediaPipe merged the two hands into one during the wrist grab, so the old gesture could not be seen.
 9. **ROCKET** — clarified. The left fist enters command mode, then the right hand **moves toward the drone and up**; therefore, depending on the viewing angle, the palm **may face the camera / the drone**, not only down. A palm turned to the sky is still not ROCKET (item 5).
 
+
+## Author's decision (06.11.2026, after the second look at the first real clip)
+
+*Translated from the author's Russian message in chat.*
+
+10. **"Sit down" (SineControl)** — clarified. "The 'sit down' command is an emergency command for when the drone (Neo 2) stops recognizing gestures because it is far from the person it follows (such a glitch has been observed). For this a visible and distinguishable signal was devised: the person being followed turns sideways to the camera, raises the arm in front of them (the fingers stretched forward together with the hand) and squats while lowering the arm down, palm down, as recorded on the video. In other modes the Neo 2 can land on an outstretched hand, palm up — that is the signal for a normal landing."
+
+    What follows for the code: "sit down" is a long-range emergency signal, so a visible hand must not block it; only a raised COMMAND fist pauses SineControl (the rule introduced on 05.11.2026 is confirmed). Landing on a palm held up is a built-in function of the Neo 2, not one of this project's gestures: it is not added to our set and is mentioned here only to tell the two apart (palm up and the drone close = normal landing by the Neo 2 itself; sideways, arm forward, squat with the arm going down palm down = our emergency "sit down").
