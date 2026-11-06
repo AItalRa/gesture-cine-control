@@ -9,6 +9,7 @@ class DroneFirmwareReceiver:
     def __init__(self, drone_instance):
         self.drone = drone_instance
         self.commands = []
+        self.feedback = []   # FEEDBACK indications received (LED blink etc.); they never change the setpoints
 
     def receive_packet(self, packet):
         """Simulate receiving a packet via UDP/Serial."""
@@ -23,6 +24,8 @@ class DroneFirmwareReceiver:
                 self.drone.thrust = cmd['value']
             elif cmd['type'] == 'SET_ACTION':
                 self.drone.action_context = cmd['action']
+            elif cmd['type'] == 'FEEDBACK':
+                self.feedback.append(dict(cmd))   # an indication only: no thrust/attitude change
         self.commands = []
 
     def update(self, dt):

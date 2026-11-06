@@ -2,7 +2,7 @@ import numpy as np
 import sys
 import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from vision_engine.processor import VisionProcessor
+from vision_engine.processor import VisionProcessor, feedback_command
 from vision_engine.gesture_detector import Gesture
 
 
@@ -33,8 +33,9 @@ def test_vision():
             break
     assert vp.state == "COMMAND_READY", vp.state
     # a legacy string carries no body pose, so the arm raise is marked as unverified
+    # since 06.11.2026 entering command mode also carries the COMMAND_READY indication for the drone (LED blink)
     assert res == {"intent_name": "COMMAND_MODE_ENTERED", "gesture": Gesture.COMMAND_MODE,
-                   "arm_raised_verified": False}, res
+                   "arm_raised_verified": False, "feedback": feedback_command()}, res
     print("Test 2 (PreCommand -> CommandReady after 3s): PASSED")
 
     # 3. A command gesture -> EXECUTE_ROCKET, the FSM returns to IDLE

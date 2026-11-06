@@ -65,6 +65,7 @@ class MobileNode:
         self.landing_reason = None             # 'sine_land' | fail-safe reason
         self._state_before_land = None         # where to return on cancel
         self._land_fist_seen = False           # a left fist was shown during the wait -> its withdrawal = cancel
+        self.feedback_events = []              # FEEDBACK commands sent to the drone (COMMAND_READY indication)
 
     def set_simulated_gesture(self, gesture):
         self.detected_gesture = gesture
@@ -250,6 +251,11 @@ class MobileNode:
             return self._request_landing(command_result)
         if self.state == self.LAND_PENDING:
             return self._pending_landing(dt, intent)
+        if intent == 'COMMAND_MODE_ENTERED' and command_result.get('feedback'):
+            # the 3 s fist was accepted: show it to the person (LED blink, no motion), see VisionProcessor
+            feedback = dict(command_result['feedback'])
+            self.feedback_events.append(feedback)
+            return feedback
         if intent == 'COMMAND_MODE_CANCELLED':              # the fist was withdrawn without a right-hand command: command mode cleared
             if self.state == self.COMMAND_MODE:
                 self.state = self.IDLE

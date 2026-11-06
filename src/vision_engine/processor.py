@@ -4,6 +4,21 @@ from vision_engine.gesture_detector import GestureDetector, Gesture
 from vision_engine.mediapipe_engine import LandmarkData
 from vision_engine.sine_control import SineControl
 
+# Feedback to the person (06.11.2026, clip DJI_20261105095429_0001_D): the author started the right-hand command ~2.5 s
+# after raising the fist, before the 3 s window closed, because nothing showed that command mode was on. When command
+# mode is entered the drone gets a FEEDBACK command: an indication only (LED blink by default), no new movement. The
+# protocol frame is DroneCommandPacket.CMD_FEEDBACK + payloads.FeedbackPayload.
+FEEDBACK_COMMAND_READY = "COMMAND_READY"
+FEEDBACK_PATTERN_LED_BLINK = "LED_BLINK"
+
+
+def feedback_command(event: str = FEEDBACK_COMMAND_READY, pattern: str = FEEDBACK_PATTERN_LED_BLINK,
+                     count: int = 2, duration_s: float = 0.2) -> Dict[str, Any]:
+    """A FEEDBACK command for the drone: ``count`` pulses of ``pattern`` lasting ``duration_s`` each; no motion."""
+    return {"type": "FEEDBACK", "event": event, "pattern": pattern, "count": int(count),
+            "duration_s": float(duration_s)}
+
+
 class KalmanFilter1D:
     def __init__(self, process_variance: float, measurement_variance: float):
         self.process_variance = process_variance
@@ -50,6 +65,12 @@ class VisionProcessor:
     "any confident hand pauses the pose" made the pose landing unreachable in flight.
     Results mark what was verified: arm_raised_verified, height_verified, palm_down_verified.
 
+    Entering command mode (COMMAND_MODE_ENTERED) carries ``'feedback': feedback_command()``: the node forwards it to
+    the drone (CMD_FEEDBACK, LED blink) so that the person sees that the right-hand command may start now.
+    A right-hand command recognized while the fist is still being counted, at most EARLY_COMMAND_BUFFER_SECONDS before
+    COMMAND_READY, is not lost: it is kept and executed on the frame after COMMAND_MODE_ENTERED (``'buffered': True``).
+    On the clip the author's DRONY sweep finished 0.42 s before the 3 s window closed. Set the constant to 0 to disable.
+
     Author's decision (chat 01.11.2026): command mode lives while the left fist is shown. If after the 3 s fist
     there was no right-hand signal and the fist is WITHDRAWN (lowered/unclenched) for longer than COMMAND_FIST_RELEASE_SECONDS,
     that is a cancel: COMMAND_READY -> IDLE, and {'intent_name': 'COMMAND_MODE_CANCELLED', ...} is returned.
@@ -58,6 +79,10 @@ class VisionProcessor:
     HAND_CONFIDENCE_THRESHOLD = 0.6
     PRE_COMMAND_GRACE_SECONDS = 0.15     # PRE_COMMAND: the fist may be mis-read/lost for up to this long without restarting the 3 s
                                          # count (real MediaPipe output flickers for 1-2 frames; see GestureDetector.COMMAND_GRACE_FRAMES)
+    COMMAND_HOLD_SECONDS = 3.0           # the left fist is held this long -> COMMAND_READY (author)
+    EARLY_COMMAND_BUFFER_SECONDS = 0.7   # a right-hand command recognized <= 0.7 s before COMMAND_READY (the fist still held)
+                                         # is executed right after it (the session's proposal; the author decides; 0 = off)
+    HAND_COMMANDS = (Gesture.DRONY, Gesture.ROCKET, Gesture.ORBIT, Gesture.FOLLOW)
     COMMAND_FIST_RELEASE_SECONDS = 1.0   # COMMAND_READY: fist not visible/lowered for longer than this without a right-hand command ->
                                          # command mode is cancelled (tolerance for MediaPipe blinking is the session's choice)
 
@@ -72,6 +97,7 @@ class VisionProcessor:
         self.fist_release_timer = 0.0   # COMMAND_READY: how many consecutive seconds the left fist has been not visible/lowered
         self.fist_gap_timer = 0.0       # PRE_COMMAND: consecutive seconds without the fist inside the 3 s count
         self.last_left_fist = False     # the left fist was counted in the last frame (for cancelling a landing by a "withdrawn fist")
+        self.early_command: Optional[Dict[str, Any]] = None  # a right-hand command seen just before COMMAND_READY
 
     def reset(self):
         self.state = "IDLE"
@@ -79,6 +105,7 @@ class VisionProcessor:
         self.fist_release_timer = 0.0
         self.fist_gap_timer = 0.0
         self.last_left_fist = False
+        self.early_command = None
         self.gesture_detector.reset()
         self.sine_control.reset()
 
@@ -200,13 +227,10 @@ class VisionProcessor:
 
         # ---------- FSM ----------
         if self.state == "IDLE":
-            if left_fist:
+            if left_fist or target_found:
                 self.state = "PRE_COMMAND"
                 self.timer = 0.0
-                return None
-            if target_found:
-                self.state = "PRE_COMMAND"
-                self.timer = 0.0
+                self.early_command = None   # a buffered command belongs to one fist count only
                 return None
             return None
 
@@ -215,12 +239,16 @@ class VisionProcessor:
             if left_fist:
                 self.timer += dt
                 self.fist_gap_timer = 0.0
-                if self.timer >= 3.0:
+                remaining = self.COMMAND_HOLD_SECONDS - self.timer
+                if command in self.HAND_COMMANDS and remaining <= self.EARLY_COMMAND_BUFFER_SECONDS:
+                    self.early_command = {"gesture": command, "details": self._gesture_details(),
+                                          "early_by_s": round(max(remaining, 0.0), 3)}
+                if self.timer >= self.COMMAND_HOLD_SECONDS:
                     self.state = "COMMAND_READY"
                     self.timer = 0.0
                     self.fist_release_timer = 0.0
                     return {"intent_name": "COMMAND_MODE_ENTERED", "gesture": Gesture.COMMAND_MODE,
-                            "arm_raised_verified": arm_raised is True}
+                            "arm_raised_verified": arm_raised is True, "feedback": feedback_command()}
                 return None
             # A short gap in the fist (mis-read / lost hand) does not restart the count
             if self.timer > 0.0 and self.fist_gap_timer + dt <= self.PRE_COMMAND_GRACE_SECONDS:
@@ -239,14 +267,24 @@ class VisionProcessor:
             # Nothing detected → IDLE
             self.state = "IDLE"
             self.timer = 0.0
+            self.early_command = None
             return None
 
         if self.state == "COMMAND_READY":
-            if command in (Gesture.DRONY, Gesture.ROCKET, Gesture.ORBIT, Gesture.FOLLOW):
+            early, self.early_command = self.early_command, None
+            if command in self.HAND_COMMANDS:
                 self.state = "IDLE"
                 self.sine_control.reset()   # a hand command was given: the unfinished pose sequence is not needed
                 result = {"intent_name": f"EXECUTE_{command}", "gesture": command}
                 result.update(self._gesture_details())
+                return result
+            if early is not None:
+                # the command was shown just before the window closed: execute it now (the fist was held throughout)
+                self.state = "IDLE"
+                self.sine_control.reset()
+                result = {"intent_name": f"EXECUTE_{early['gesture']}", "gesture": early["gesture"]}
+                result.update(early["details"])
+                result.update({"buffered": True, "early_by_s": early["early_by_s"]})
                 return result
             # Author's decision: the fist is withdrawn and there was no right-hand signal -> cancel command mode
             if left_fist:
