@@ -364,6 +364,7 @@ def _sine_state(sine: SineControl) -> Dict[str, Any]:
             out[f"sine_straight_{side[0]}"] = round(float(arm.get("straightness", 0.0)), 3)
         out["sine_knee_deg"] = round(float(feats["legs"]["knee_angle_deg"]), 1)
         out["sine_hip_height"] = round(float(feats["legs"]["hip_height_ratio"]), 3)
+        out["sine_ankles_visible"] = bool(feats.get("ankles_visible", True))
     return out
 
 

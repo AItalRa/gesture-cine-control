@@ -245,6 +245,65 @@ class TestLandNegatives(unittest.TestCase):
         self.assertFalse(self.ctrl.predicates(pose)["sideways"])
 
 
+def feet_out_of_frame(frames, rng, jump=0.15, visibility=0.1):
+    """Copies of the frames with the feet below the frame edge, as on clip DJI_20261105095429_0001_D (a camera on the ground):
+    MediaPipe extrapolates the ankles with a low visibility and their positions jump from frame to frame."""
+    out = []
+    for f in frames:
+        if f is None:
+            out.append(None)
+            continue
+        f = np.array(f, dtype=float, copy=True)
+        for idx in (P.LEFT_ANKLE, P.RIGHT_ANKLE, P.LEFT_HEEL, P.RIGHT_HEEL, P.LEFT_FOOT_INDEX, P.RIGHT_FOOT_INDEX):
+            f[idx, :2] += rng.uniform(-jump, jump, 2)
+            f[idx, 3] = visibility
+        out.append(f)
+    return out
+
+
+class TestFeetOutOfFrame(unittest.TestCase):
+    """Walking filter with the feet out of frame (clip DJI_20261105095429_0001_D, 06.11.2026): the ankles were invisible in
+    100 % of the frames and their extrapolated positions jumped during the squat, so the second "sit down" was read as walking."""
+
+    def test_invisible_ankles_are_flagged(self):
+        pose = sideways()
+        self.assertTrue(SineControl().features(pose)["ankles_visible"])
+        pose[P.LEFT_ANKLE, 3] = 0.1
+        self.assertFalse(SineControl().features(pose)["ankles_visible"])
+
+    def test_sequence_with_jumping_invisible_ankles_lands(self):
+        rng = np.random.default_rng(11)
+        frames = feet_out_of_frame(full_sequence(squat_tail=True), rng)
+        self.assertEqual(len(land_indices(run(SineControl(), frames))), 1)
+
+    def test_same_jumps_with_visible_ankles_still_reset(self):
+        # the filter itself is unchanged: visible feet that jump like that are movement
+        rng = np.random.default_rng(11)
+        frames = feet_out_of_frame(full_sequence(squat_tail=True), rng, visibility=1.0)
+        self.assertEqual(land_indices(run(SineControl(), frames)), [])
+
+    def test_walking_with_feet_out_of_frame_resets(self):
+        rng = np.random.default_rng(5)
+        frames = ([sideways()] * 10 + [arm_forward()] * 10
+                  + walking_frames(20, yaw_deg=90.0, step_m=0.02)
+                  + [sideways()] * 40)
+        self.assertEqual(land_indices(run(SineControl(), feet_out_of_frame(frames, rng))), [])
+
+    def test_fuzz_feet_out_of_frame_no_false_landing(self):
+        # walking across the frame, walking toward the camera, random poses, all with extrapolated feet: never a landing
+        for seed in range(5):
+            rng = np.random.default_rng(100 + seed)
+            frames = walking_frames(120, yaw_deg=90.0, step_m=0.02, noise=0.003, rng=rng)
+            frames += walking_frames(120, yaw_deg=0.0, approach=0.002, noise=0.003, rng=rng)
+            frames += [make_pose(yaw_deg=rng.uniform(-90, 90), knee_angles_deg=rng.uniform(90, 180),
+                                 arm_angles_deg=(rng.uniform(0, 70), rng.uniform(0, 70)),
+                                 arm_swing_deg=(rng.uniform(-90, 90), rng.uniform(-90, 90)),
+                                 offset=(rng.uniform(-0.4, 0.4), rng.uniform(-0.1, 0.1)),
+                                 noise=0.004, rng=rng) for _ in range(300)]
+            ctrl = SineControl()
+            self.assertEqual(land_indices(run(ctrl, feet_out_of_frame(frames, rng))), [], seed)
+
+
 class TestVisionProcessorLand(unittest.TestCase):
     """Integration into the VisionProcessor FSM: the intent format, hand priority (pause, not reset)."""
 
