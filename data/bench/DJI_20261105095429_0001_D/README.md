@@ -18,14 +18,40 @@ COMMAND + ROCKET with the palm toward the camera (36-38 s; allowed since item 9)
 COMMAND + FOLLOW (41-43 s) → "sit down" ×2 (52-59 s, 62-68 s). Negatives: handling the controller and the
 goggles (0-9 s, 44-52 s, 69-75 s).
 
-## Results (`bench replay`, 0 false positives, 0 false landings in both runs)
+## Results (`bench replay`, 0 false positives, 0 false landings in every run)
 
-| Engine | `main` before this PR (`report_before.md`) | after (`report_after.md`) |
-|---|---|---|
-| raw (detector + SineControl) | recall 0.43: COMMAND 3/5, DRONY 3/4; ORBIT, FOLLOW, ROCKET, SINE_LAND 0 | recall 0.77: COMMAND 4/5, DRONY 3/4, ORBIT 1/1, ROCKET 1/1, SINE_LAND 1/2 |
-| processor (production FSM) | recall 0.29: COMMAND 3/5, DRONY 1/4 | recall 0.54: COMMAND 4/5, ORBIT 1/1, DRONY 1/4, SINE_LAND 1/2 (ROCKET came before the 3 s window closed) |
-| COMMAND latency (fist up → event) | 3.9-6.4 s | 3.0 s for a cleanly held fist |
-| false positives / false landings | 0 / 0 | 0 / 0 |
+| Engine | `main` before PR #12 (`report_before.md`) | after PR #12 (05.11.2026) | after the clip fixes (06.11.2026, `report_after.md`) |
+|---|---|---|---|
+| raw (detector + SineControl) | recall 0.43: COMMAND 3/5, DRONY 3/4; ORBIT, FOLLOW, ROCKET, SINE_LAND 0 | recall 0.77: COMMAND 4/5, DRONY 3/4, ORBIT 1/1, ROCKET 1/1, SINE_LAND 1/2 | recall 0.85: COMMAND 4/5, DRONY 3/4, ORBIT 1/1, ROCKET 1/1, **SINE_LAND 2/2** |
+| processor (production FSM) | recall 0.29: COMMAND 3/5, DRONY 1/4 | recall 0.54: COMMAND 4/5, ORBIT 1/1, DRONY 1/4, SINE_LAND 1/2 (ROCKET came before the 3 s window closed) | recall 0.62: COMMAND 3/5, **DRONY 2/4** (one from the early-command buffer), ORBIT 1/1, **SINE_LAND 2/2**; ROCKET 0/1 (1.9 s before the window, outside the 0.7 s buffer) |
+| ORBIT latency (interval start → event) | — | 5.06 s (third circle) | **2.72 s** (second circle, 13.92 s) |
+| COMMAND latency (fist up → event) | 3.9-6.4 s | 3.0 s for a cleanly held fist | 3.0 s |
+| false positives / false landings | 0 / 0 | 0 / 0 | 0 / 0 |
+
+The report of PR #12 is in the git history (`report_after.md` at commit 587f1f8); `report_after.md` and
+`features_after.png` are now the 06.11.2026 run. With the early-command buffer switched off
+(`VisionProcessor.EARLY_COMMAND_BUFFER_SECONDS = 0`) the processor gets COMMAND 4/5, DRONY 1/4 (recall 0.62 as well):
+the buffer recovers the first DRONY sweep (23.46 s, 0.42 s before COMMAND_READY → executed at 23.91 s), but the FSM
+returns to IDLE after every command, the fist is still up, so a new 3 s count starts and the later COMMAND events
+shift (one becomes a duplicate inside 20.4-27.0 s, the 28.0-34.5 s interval gets no COMMAND of its own).
+`tests/test_bench_clip.py` replays the whole clip in the test suite.
+
+### Fixes of 06.11.2026 (measured on this clip)
+
+- **Second "sit down" lost → found (67.77 s).** Cause: the camera stood on the ground and the feet were below the
+  frame in every frame (ankle visibility < 0.5 in 100 % of the frames, median 0.07 in 62-68 s). MediaPipe
+  extrapolates such ankles; when the author squatted while lowering the arm (64.0 s and 67.1 s), their distance jumped
+  by 0.6-1.1 torso (threshold 0.30) and the walking filter reset the sequence. The ankle term of the filter now counts
+  only visible ankles; walking with the feet out of frame is caught by the pelvis shift. The squat itself is still not
+  recognized when the ankles are invisible (the signal fires with the base confidence 0.75).
+- **COMMAND_READY feedback.** Entering command mode now sends a FEEDBACK command to the drone (LED blink, no motion;
+  `CMD_FEEDBACK` in the protocol). A right-hand command recognized ≤ 0.7 s before COMMAND_READY with the fist held is
+  executed right after it.
+- **ORBIT.** The circle is a flat ellipse in the frame: minor/major 0.08-0.14 per turn, the minor-axis motion in
+  quadrature with the major one (0.6-0.84); the hand-size depth SNR is 1.8 (noise). The finger was mis-read for 1-4
+  frames at the turning points (index-up in 75-85 % of the frames) and the right hand vanished for 1-3 frames, which
+  restarted the window during the first two circles. The detector now aligns the trajectory to its principal axes,
+  tolerates short losses, and uses a depth source only when its SNR is ≥ 2.
 
 What the clip showed (details in `docs/MEMORY.md`, session 05.11.2026):
 
@@ -43,14 +69,16 @@ What the clip showed (details in `docs/MEMORY.md`, session 05.11.2026):
   toward the drone and up, the angle decides). With that rule the real ROCKET fires at 37.17 s — and the first,
   near-vertical half of each DRONY sweep fired a false ROCKET, which is why ROCKET now also requires the hand
   axis to be steep (fingers up / at the drone) at the top, not an "airplane wing".
-- **SINE_LAND:** the arm reach measured 0.65-0.8 torso (threshold was 0.8 → 0.6); the second attempt is lost
-  because the squat trips the walking filter; the production FSM additionally never saw the pose because a visible
-  hand paused SineControl (hands are visible in 92 % of frames) — changed to "a COMMAND fist pauses".
+- **SINE_LAND:** the arm reach measured 0.65-0.8 torso (threshold was 0.8 → 0.6); the second attempt was lost
+  because the squat tripped the walking filter (fixed 06.11.2026, see above); the production FSM additionally never saw
+  the pose because a visible hand paused SineControl (hands are visible in 92 % of frames) — changed to "a COMMAND fist
+  pauses", confirmed by the author (GESTURES_SPEC.md item 10: "sit down" is the long-range emergency signal).
 - **Timing of the author's gestures:** the right-hand command often starts 2.5 s after the fist goes up, before
-  the 3 s COMMAND window closes (DRONY at 23.46 s vs COMMAND at 23.88 s); such sweeps are ignored by the FSM by design.
+  the 3 s COMMAND window closes (DRONY at 23.46 s vs COMMAND at 23.88 s); since 06.11.2026 such a sweep (≤ 0.7 s early)
+  is buffered and the drone gets a COMMAND_READY indication.
 
 `tune_sine.md` — the `bench tune` proposal that led to `arm_forward_min_reach = 0.6`. `features_after.png` — the
-feature plot after the changes.
+feature plot after the 06.11.2026 changes.
 
 Reproduce (the video stays local):
 

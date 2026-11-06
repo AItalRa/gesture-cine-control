@@ -1,4 +1,5 @@
 import struct
+from communication_real_world.payloads import FeedbackPayload
 from communication_real_world.protocol import DroneCommandPacket
 
 class MobileTransmitter:
@@ -34,3 +35,7 @@ class MobileTransmitter:
     def pack_mode_change(self, mode_id: int) -> bytes:
         payload = struct.pack('B', mode_id)
         return self.send_command(DroneCommandPacket.CMD_MODE_CHANGE, payload)
+
+    def pack_feedback(self, command: dict) -> bytes:
+        """A FEEDBACK command of the node (e.g. ``VisionProcessor`` COMMAND_MODE_ENTERED ``['feedback']``) → CMD_FEEDBACK frame."""
+        return self.send_command(DroneCommandPacket.CMD_FEEDBACK, FeedbackPayload.from_command(command).pack())

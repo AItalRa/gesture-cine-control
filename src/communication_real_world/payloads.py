@@ -121,3 +121,57 @@ class BatteryStatusPayload(PayloadBase):
         if len(data) < cls.SIZE:
             return None
         return cls(*struct.unpack(cls.FORMAT, data[:cls.SIZE]))
+
+
+class FeedbackPayload(PayloadBase):
+    """
+    Feedback for the person in front of the drone (Mobile Node → drone), cmd_type = DroneCommandPacket.CMD_FEEDBACK.
+    An indication only: the drone must not start any new movement because of it.
+    Structure (little-endian): [B event][B pattern][B count][B duration_10ms] — 4 bytes.
+      event          — EVENT_COMMAND_READY (1): the 3 s left fist was accepted, the right-hand command may start now;
+                       EVENT_COMMAND_CANCELLED (2): command mode was left without a command;
+      pattern        — PATTERN_LED_BLINK (1, default); PATTERN_ATTITUDE_WIGGLE (2) is reserved for a drone whose own
+                       controller can rock in place (not implemented in this project: the simulator only records it);
+      count          — number of pulses (0..255);
+      duration_10ms  — duration of one pulse in units of 10 ms (0..2.55 s).
+    Unknown event/pattern codes are kept as numbers (a newer sender, an older receiver).
+    """
+    FORMAT = '<BBBB'
+    SIZE = struct.calcsize(FORMAT)
+    EVENT_COMMAND_READY = 1
+    EVENT_COMMAND_CANCELLED = 2
+    PATTERN_LED_BLINK = 1
+    PATTERN_ATTITUDE_WIGGLE = 2
+    EVENTS = {"COMMAND_READY": EVENT_COMMAND_READY, "COMMAND_CANCELLED": EVENT_COMMAND_CANCELLED}
+    PATTERNS = {"LED_BLINK": PATTERN_LED_BLINK, "ATTITUDE_WIGGLE": PATTERN_ATTITUDE_WIGGLE}
+
+    def __init__(self, event: int = EVENT_COMMAND_READY, pattern: int = PATTERN_LED_BLINK,
+                 count: int = 2, duration_10ms: int = 20):
+        self.event = int(event)
+        self.pattern = int(pattern)
+        self.count = int(count)
+        self.duration_10ms = int(duration_10ms)
+
+    @property
+    def duration_s(self) -> float:
+        return self.duration_10ms / 100.0
+
+    @classmethod
+    def from_command(cls, command: dict) -> "FeedbackPayload":
+        """From the node command ``{'type': 'FEEDBACK', 'event': 'COMMAND_READY', 'pattern': 'LED_BLINK', ...}``."""
+        event = command.get("event", "COMMAND_READY")
+        pattern = command.get("pattern", "LED_BLINK")
+        event = cls.EVENTS[event] if isinstance(event, str) else int(event)
+        pattern = cls.PATTERNS[pattern] if isinstance(pattern, str) else int(pattern)
+        duration = int(round(float(command.get("duration_s", 0.2)) * 100.0))
+        return cls(event, pattern, int(command.get("count", 2)), max(0, min(duration, 255)))
+
+    def pack(self) -> bytes:
+        return struct.pack(self.FORMAT, self.event & 0xFF, self.pattern & 0xFF,
+                           self.count & 0xFF, self.duration_10ms & 0xFF)
+
+    @classmethod
+    def unpack(cls, data: bytes):
+        if len(data) < cls.SIZE:
+            return None
+        return cls(*struct.unpack(cls.FORMAT, data[:cls.SIZE]))

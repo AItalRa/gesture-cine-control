@@ -19,8 +19,11 @@ Primary source: ``docs/GESTURES_SPEC.md`` (the author's verbatim text + decision
   in the HORIZONTAL plane ("stirring a pot"). A front camera sees an ellipse: the hand x
   moves left-right, the depth moves toward the camera and away from it. Depth is estimated from the visible size of the
   hand (inversely proportional) and/or from the wrist z of the pose; the signed rotation is computed
-  in the (x, depth) plane after axis normalization. A "clock face" circle (in the frame plane)
-  is also counted, but the horizontal one is the main one.
+  in the (x, depth) plane after axis normalization. The depth from the hand size is used only when it stands
+  out of the frame-to-frame size noise (at 3-4 m it does not). The same horizontal circle seen from a low or
+  high camera is an ellipse in the frame plane; it is checked after aligning it to its principal axes, so a
+  flattened or tilted ellipse counts as well as a "clock face" circle, as long as the finger is up and the
+  fist is held. A short loss of a hand or a mis-read finger does not restart the trajectory.
 * FOLLOW: left fist raised + the right fist at the same level on the other side held ~1 s (author's decision 05.11.2026;
   the old "grab the left wrist" merged the two hands for MediaPipe); when the hands overlap
   MediaPipe may lose one of them for several frames, so there is a frame tolerance.
@@ -114,7 +117,17 @@ class GestureDetector:
     ORBIT_FULL_TURN = 2.0 * np.pi
     ORBIT_TURN_TOLERANCE = 0.1 * 2.0 * np.pi  # a circle is counted from ~324 degrees (90% of a turn)
     ORBIT_MIN_X_RANGE_RATIO = 0.7       # palm center x range >= 0.7 hand sizes (the hand moves, not just a finger)
-    ORBIT_MIN_Y_RANGE_RATIO = 0.5       # "clock face" circle: y range >= 0.5 hand sizes
+    # Image plane (any viewing angle): the trajectory is aligned to its principal axes. Clip DJI_20261105095429_0001_D
+    # (camera on the ground, 3-4 m): the author's horizontal circle is an ellipse with minor/major = 0.08-0.14 per turn,
+    # minor-axis range 0.22-0.46 hand sizes, and the minor-axis motion is in quadrature with the major one (0.6-0.84).
+    ORBIT_MIN_MAJOR_RANGE_RATIO = 1.0   # range along the MAJOR axis of the checked turn >= 1 hand size (clip: ~2; a random
+                                        # wander of the hand can close a small loop of ~0.7 hand sizes)
+    ORBIT_MIN_MINOR_RANGE_RATIO = 0.15  # range along the MINOR axis >= 0.15 hand sizes (was "y range >= 0.5" for a
+                                        # "clock face" circle only)
+    ORBIT_MIN_ELLIPSE_AXIS_RATIO = 0.07 # minor/major axis (std along the principal axes) >= 0.07
+    ORBIT_MIN_MINOR_SNR = 2.0           # the minor-axis motion must stand out of the landmark noise: std of its 5-frame
+                                        # moving average >= 2 x std of the residual (pure noise gives ~0.5); the same
+                                        # signal-to-noise test is used for the depth proxies
     ORBIT_MIN_DEPTH_RANGE_RATIO = 1.0   # horizontal circle: depth range >= 1.0 hand sizes,
                                         # otherwise it is a left-right sway with no depth change
     ORBIT_MAX_ROUNDNESS = 0.45          # std(radius)/mean radius: the trajectory resembles a circle
@@ -122,6 +135,11 @@ class GestureDetector:
                                         # |corr(v, du)| >= 0.5 rejects a sway + noise on the second axis
     ORBIT_MAX_STEP_RATIO = 0.45         # mean step between neighboring points / mean radius <= 0.45:
                                         # a smooth trajectory (>= 14 points per turn); a noisy one gives ~0.6 and higher
+    ORBIT_MIN_TANGENT_TURN = 0.9 * 2.0 * np.pi  # the direction of motion (tangent) also turns >= 90 % of a turn in the same
+                                        # direction as the rotation around the center: true for a circle or an ellipse,
+                                        # false for one lobe of a figure-eight (~260 degrees) or a random loop
+    ORBIT_MIN_MONOTONE_SHARE = 0.75     # image plane: >= 75 % of the steps advance the angle in the rotation direction
+                                        # (clip turns: 0.93-1.0; a closed loop of a random hand wander: 0.64-0.71)
     ORBIT_MAX_DIST_TO_FIST = 8.0        # circle center is no farther than 8 hand sizes from the left fist
                                         # (was 4: a real person draws the circle in front of the right shoulder,
                                         # ~5.7 hand sizes from the raised left fist in clip DJI_20261105095429_0001_D)
@@ -133,8 +151,16 @@ class GestureDetector:
     ORBIT_MIN_DEPTH_ASPECT = 0.5        # depth range / x range >= 0.5: for a horizontal circle ~ 1,
                                         # for a left-right sway with size noise ~ 0.2-0.4
     ORBIT_POSE_Z_MIN_VALID_SHARE = 0.8  # the pose wrist z is used if >= 80% of the window frames have it
-    ORBIT_POSE_GRACE_FRAMES = 10        # "blinking" of the "finger up" pose without a reset (~0.3 s;
-                                        # was 3: on real output the finger is mis-read for a few frames at a time)
+    ORBIT_DEPTH_MIN_SNR = 2.0           # a depth proxy (hand size, pose wrist z) is used only if std(smoothed) >= 2 x
+                                        # std(noise): at 3-4 m (hand ~40 px) the size noise is larger than the depth
+                                        # signal (clip DJI_20261105095429_0001_D: size SNR 1.8, quadrature 0.02-0.05)
+    ORBIT_SNR_SMOOTH_FRAMES = 5         # noise = the residual after a 5-frame moving average
+    ORBIT_POSE_GRACE_FRAMES = 10        # "blinking" without a reset (~0.3 s): the finger mis-read, the right hand or the
+                                        # left fist lost (was 3; on the clip the finger is mis-read for 1-4 frames at the
+                                        # turning points and the right hand vanished for 1-3 frames, which restarted the
+                                        # window twice during the first two circles)
+    ORBIT_MIN_INDEX_UP_SHARE = 0.6      # during the grace the palm path is still tracked, but >= 60 % of the checked frames
+                                        # must show the finger up (clip: 75-85 %)
 
     # ----------------------------------------------------------------- FOLLOW
     # Author's decision (05.11.2026, GESTURES_SPEC.md item 8): left fist raised (command mode) + the RIGHT FIST at
@@ -181,10 +207,11 @@ class GestureDetector:
 
     def _reset_windows(self):
         """A frame without hands: the motion windows restart; the COMMAND count survives short gaps
-        (see ``_command_miss``) and the cooldowns and history are kept."""
+        (see ``_command_miss``), the ORBIT trajectory survives ORBIT_POSE_GRACE_FRAMES (see ``_orbit_miss``),
+        and the cooldowns and history are kept."""
         self._reset_drony()
         self._reset_rocket()
-        self._reset_orbit()
+        self._orbit_miss()
         self._reset_follow()
 
     def _command_miss(self):
@@ -559,11 +586,15 @@ class GestureDetector:
         padded = np.pad(np.asarray(values, dtype=float), (window // 2, window - 1 - window // 2), mode="edge")
         return np.convolve(padded, kernel, mode="valid")
 
-    def _circle_check(self, u: np.ndarray, v: np.ndarray, normalize: bool) -> Tuple[bool, float, float]:
+    def _circle_check(self, u: np.ndarray, v: np.ndarray, normalize: bool,
+                      tangent: bool = False) -> Tuple[bool, float, float]:
         """Whether the trajectory (u, v) resembles a full circle: (ok, signed rotation, roundness).
 
         normalize=True: the axes are scaled to unit spread (for the "x, depth" plane,
         where the units and noise of the axes differ); a degenerate axis means not a circle.
+        tangent=True: the direction of motion must also turn a full circle with the radius, and the angle must
+        advance steadily (image plane, where a figure-eight lobe or a random loop can otherwise pass after the
+        ellipse is stretched to a circle).
         """
         u = np.asarray(u, dtype=float)
         v = np.asarray(v, dtype=float)
@@ -591,6 +622,18 @@ class GestureDetector:
               and quadrature >= self.ORBIT_MIN_QUADRATURE_CORR
               and self.orbit_step_ratio <= self.ORBIT_MAX_STEP_RATIO
               and abs(rotation) >= self.ORBIT_FULL_TURN - self.ORBIT_TURN_TOLERANCE)
+        if ok and tangent:
+            # the tangent turns together with the radius: a convex loop, not a figure-eight lobe or a random loop
+            vel = np.diff(self._smooth(rel[:, 0], 3)), np.diff(self._smooth(rel[:, 1], 3))
+            speed = np.hypot(vel[0], vel[1])
+            moving = speed > 1e-3 * mean_r
+            heading = np.arctan2(vel[1][moving], vel[0][moving])
+            turn = self._signed_rotation([float(a) for a in heading]) if len(heading) >= 2 else 0.0
+            ok = turn * rotation > 0 and abs(turn) >= self.ORBIT_MIN_TANGENT_TURN
+            # and the angle advances steadily: a circle, not a slow loop with back-and-forth steps (a random wander)
+            angles = np.arctan2(rel[:, 1], rel[:, 0])
+            steps_a = np.array([self._wrap_angle(b - a) for a, b in zip(angles[:-1], angles[1:])])
+            ok = ok and float(np.mean(np.sign(steps_a) == np.sign(rotation))) >= self.ORBIT_MIN_MONOTONE_SHARE
         return ok, rotation, roundness
 
     def _orbit_tail_lengths(self, n: int) -> List[int]:
@@ -607,11 +650,83 @@ class GestureDetector:
         self.orbit_points: List[np.ndarray] = []
         self.orbit_hand_sizes: List[float] = []
         self.orbit_pose_z: List[float] = []
+        self.orbit_index_up: List[bool] = []   # per tracked point: the finger was seen up
         self.orbit_pose_misses = 0
+        self.orbit_axis_ratio: float = 0.0
+        self.orbit_depth_snr: Dict[str, float] = {}
         self.orbit_angles: List[float] = []
         self.orbit_rotation: float = 0.0
         self.orbit_depth_range: float = 0.0
         self.orbit_step_ratio: float = 0.0
+
+    def _orbit_miss(self) -> None:
+        """A frame without the ORBIT pose (finger mis-read, a hand or the left fist lost): the trajectory survives
+        ORBIT_POSE_GRACE_FRAMES consecutive such frames, then it restarts."""
+        if not self.orbit_points:
+            self.orbit_pose_misses = 0
+            return
+        self.orbit_pose_misses += 1
+        if self.orbit_pose_misses > self.ORBIT_POSE_GRACE_FRAMES:
+            self._reset_orbit()
+
+    def _orbit_push(self, right_hand: Dict[str, Any], ctx: Optional[Dict[str, Any]], index_up: bool) -> None:
+        side = self._match_pose_wrist(right_hand, ctx)
+        pose_z = ctx["wrist_z"][side] if (ctx is not None and side is not None) else None
+        self.orbit_points.append(right_hand["palm_center"])
+        self.orbit_hand_sizes.append(right_hand["size"])
+        self.orbit_pose_z.append(float("nan") if pose_z is None else float(pose_z))
+        self.orbit_index_up.append(bool(index_up))
+        while len(self.orbit_points) > self.ORBIT_WINDOW_FRAMES:
+            self.orbit_points.pop(0)
+            self.orbit_hand_sizes.pop(0)
+            self.orbit_pose_z.pop(0)
+            self.orbit_index_up.pop(0)
+
+    @staticmethod
+    def _principal_axes(u: np.ndarray, v: np.ndarray) -> Tuple[float, float, np.ndarray, np.ndarray]:
+        """Principal axes of the trajectory (u, v): (std along the major axis, std along the minor axis,
+        coordinates along the major axis, coordinates along the minor axis), centered."""
+        rel = np.stack([u - u.mean(), v - v.mean()], axis=1)
+        cov = np.cov(rel, rowvar=False) if len(rel) >= 2 else np.zeros((2, 2))
+        evals, evecs = np.linalg.eigh(cov)          # ascending
+        minor_axis, major_axis = evecs[:, 0], evecs[:, 1]
+        a = rel @ major_axis
+        b = rel @ minor_axis
+        return (float(np.sqrt(max(evals[1], 0.0))), float(np.sqrt(max(evals[0], 0.0))), a, b)
+
+    def _image_plane_check(self, x_units: np.ndarray, y_units: np.ndarray, index_up: np.ndarray
+                           ) -> Tuple[bool, float, float]:
+        """A circle in the frame plane at any viewing angle: the trajectory is aligned to its principal axes and
+        the minor axis is stretched to the major one (an ellipse becomes a circle), then the usual circle check.
+        The whole window first, then its tails: a real circle is ~1 s, the window is ~3 s, and the frames before
+        the circle (the hand moving into place) spoil the roundness of the whole window."""
+        rotation, roundness = 0.0, float("inf")
+        for k in self._orbit_tail_lengths(len(x_units)):
+            if float(np.mean(index_up[-k:])) < self.ORBIT_MIN_INDEX_UP_SHARE:
+                continue
+            major, minor, a, b = self._principal_axes(x_units[-k:], y_units[-k:])
+            if major < 1e-9:
+                continue
+            ratio = minor / major
+            self.orbit_axis_ratio = max(self.orbit_axis_ratio, ratio)
+            if (ratio < self.ORBIT_MIN_ELLIPSE_AXIS_RATIO or float(np.ptp(a)) < self.ORBIT_MIN_MAJOR_RANGE_RATIO
+                    or float(np.ptp(b)) < self.ORBIT_MIN_MINOR_RANGE_RATIO
+                    or self._snr(b) < self.ORBIT_MIN_MINOR_SNR):
+                continue
+            ok, rotation, roundness = self._circle_check(a / major, b / minor, normalize=False, tangent=True)
+            if ok:
+                return True, rotation, roundness
+        return False, rotation, roundness
+
+    def _snr(self, values: np.ndarray) -> float:
+        """Signal-to-noise of a series: std of its moving average / std of the residual (frame-to-frame noise)."""
+        values = np.asarray(values, dtype=float)
+        smooth = self._smooth(values, self.ORBIT_SNR_SMOOTH_FRAMES)
+        noise = float(np.std(values - smooth))
+        signal = float(np.std(smooth))
+        if noise <= 1e-12:
+            return float("inf") if signal > 1e-12 else 0.0
+        return signal / noise
 
     def _detect_orbit(self, left_hand: Dict[str, Any], right_hand: Dict[str, Any], left_ok: bool,
                       ctx: Optional[Dict[str, Any]]) -> bool:
@@ -619,35 +734,27 @@ class GestureDetector:
 
         Main variant: a circle in the horizontal plane: the signed rotation in the plane
         (hand x, depth) after axis normalization; depth comes from the visible hand size
-        (dz/S = f*(1/s - 1/s_ref)) and/or from the pose wrist z. A circle in the frame plane
-        ("clock face") is also counted.
+        (dz/S = f*(1/s - 1/s_ref), only if it stands out of the size noise) and/or from the pose wrist z.
+        A circle in the frame plane at any viewing angle (an ellipse for a horizontal circle seen from a low or
+        high camera, or a "clock face") is also counted.
         """
-        if not left_ok:
-            self._reset_orbit()
+        if not left_ok or right_hand["size"] <= 0.0:
+            self._orbit_miss()
             return False
-        if not self._is_index_up(right_hand):
-            self.orbit_pose_misses += 1
-            if self.orbit_pose_misses > self.ORBIT_POSE_GRACE_FRAMES:
-                self._reset_orbit()
+        index_up = self._is_index_up(right_hand)
+        if not index_up:
+            self._orbit_miss()
+            if self.orbit_points:
+                self._orbit_push(right_hand, ctx, index_up=False)   # the hand keeps moving along the circle
             return False
         self.orbit_pose_misses = 0
-        size = right_hand["size"]
-        if size <= 0.0:
-            return False
-        side = self._match_pose_wrist(right_hand, ctx)
-        pose_z = ctx["wrist_z"][side] if (ctx is not None and side is not None) else None
-        self.orbit_points.append(right_hand["palm_center"])
-        self.orbit_hand_sizes.append(size)
-        self.orbit_pose_z.append(float("nan") if pose_z is None else float(pose_z))
-        while len(self.orbit_points) > self.ORBIT_WINDOW_FRAMES:
-            self.orbit_points.pop(0)
-            self.orbit_hand_sizes.pop(0)
-            self.orbit_pose_z.pop(0)
+        self._orbit_push(right_hand, ctx, index_up=True)
         if len(self.orbit_points) < self.ORBIT_MIN_FRAMES:
             return False
 
         pts = np.array(self.orbit_points)
         sizes = np.array(self.orbit_hand_sizes)
+        flags = np.array(self.orbit_index_up, dtype=bool)
         hand = float(np.median(sizes))
         x_units = pts[:, 0] / hand
         y_units = pts[:, 1] / hand
@@ -658,17 +765,18 @@ class GestureDetector:
         if float(np.linalg.norm(pts.mean(axis=0) - fist)) > self.ORBIT_MAX_DIST_TO_FIST * hand:
             return False                                   # the circle is drawn far from the left fist
 
-        # --- depth in hand sizes: from the visible size and/or from the pose wrist z ---
+        # --- depth in hand sizes: from the visible size (if above its noise) and/or from the pose wrist z ---
         # Only sources with a sufficient range are used; if both are, they are averaged.
-        proxies = {"size": self._smooth(self.ORBIT_FOCAL_NORMALIZED * (1.0 / sizes - 1.0 / hand),
-                                        self.ORBIT_DEPTH_SMOOTH_FRAMES)}
+        raw = {"size": self.ORBIT_FOCAL_NORMALIZED * (1.0 / sizes - 1.0 / hand)}
         pose_z = np.array(self.orbit_pose_z)
         valid = np.isfinite(pose_z)
         if valid.mean() >= self.ORBIT_POSE_Z_MIN_VALID_SHARE:
             z_ref = float(np.nanmedian(pose_z))
-            proxies["pose"] = self._smooth((np.where(valid, pose_z, z_ref) - z_ref) / hand,
-                                           self.ORBIT_DEPTH_SMOOTH_FRAMES)
-        usable = {k: v for k, v in proxies.items() if float(np.ptp(v)) >= self.ORBIT_MIN_DEPTH_RANGE_RATIO}
+            raw["pose"] = (np.where(valid, pose_z, z_ref) - z_ref) / hand
+        self.orbit_depth_snr = {k: self._snr(v) for k, v in raw.items()}
+        proxies = {k: self._smooth(v, self.ORBIT_DEPTH_SMOOTH_FRAMES) for k, v in raw.items()}
+        usable = {k: v for k, v in proxies.items() if float(np.ptp(v)) >= self.ORBIT_MIN_DEPTH_RANGE_RATIO
+                  and self.orbit_depth_snr[k] >= self.ORBIT_DEPTH_MIN_SNR}
         if usable:
             depth_s = np.mean(np.stack(list(usable.values())), axis=0)
             depth_source = "+".join(sorted(usable))
@@ -678,22 +786,20 @@ class GestureDetector:
         self.orbit_depth_range = float(np.ptp(depth_s))
 
         plane = None
+        rotation, roundness = 0.0, float("inf")
         x_range_units = float(np.ptp(x_s))
         depth_aspect = self.orbit_depth_range / x_range_units if x_range_units > 1e-9 else 0.0
         if (usable and self.orbit_depth_range >= self.ORBIT_MIN_DEPTH_RANGE_RATIO
-                and depth_aspect >= self.ORBIT_MIN_DEPTH_ASPECT):
+                and depth_aspect >= self.ORBIT_MIN_DEPTH_ASPECT
+                and float(np.mean(flags)) >= self.ORBIT_MIN_INDEX_UP_SHARE):
             ok, rotation, roundness = self._circle_check(x_s, depth_s, normalize=True)
             if ok:
                 plane = "horizontal"
-        if plane is None and float(np.ptp(pts[:, 1])) >= self.ORBIT_MIN_Y_RANGE_RATIO * hand:
-            # The whole window first, then its tails: a real circle is ~1-1.5 s, the window is ~3 s, and
-            # the frames before the circle (the hand moving into place) spoil the roundness of the whole
-            # window. Tails shorter than ORBIT_MIN_FRAMES are not checked.
-            for k in self._orbit_tail_lengths(len(pts)):
-                ok, rotation, roundness = self._circle_check(x_units[-k:], y_units[-k:], normalize=False)
-                if ok:
-                    plane = "image"
-                    break
+        if plane is None:
+            self.orbit_axis_ratio = 0.0
+            ok, rotation, roundness = self._image_plane_check(x_units, y_units, flags)
+            if ok:
+                plane = "image"
         # telemetry: rotation in the frame plane over the current window
         rel = pts - pts.mean(axis=0)
         self.orbit_angles = [float(a) for a in np.arctan2(rel[:, 1], rel[:, 0])]
@@ -702,7 +808,9 @@ class GestureDetector:
             return False
         fired = self._fire({"gesture": Gesture.ORBIT, "plane": plane, "rotation": rotation,
                             "roundness": roundness, "depth_range_hand_units": self.orbit_depth_range,
-                            "depth_aspect": depth_aspect, "depth_source": depth_source})
+                            "depth_aspect": depth_aspect, "depth_source": depth_source if usable else None,
+                            "depth_snr": dict(self.orbit_depth_snr), "axis_ratio": self.orbit_axis_ratio,
+                            "index_up_share": float(np.mean(flags))})
         self._reset_orbit()
         return fired
 
@@ -789,7 +897,7 @@ class GestureDetector:
                 return Gesture.ORBIT
         else:
             self._reset_drony()
-            self._reset_orbit()
+            self._orbit_miss()           # a hand lost for a few frames does not restart the circle
 
         if self._detect_follow(left_hand, right_hand, left_ok, ctx):
             return Gesture.FOLLOW

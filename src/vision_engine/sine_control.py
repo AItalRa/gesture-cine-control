@@ -11,7 +11,8 @@ State machine: IDLE -> SIDEWAYS -> ARM_FORWARD -> ARM_DOWN -> CONFIRMING -> COOL
   * the next step must complete no later than ``step_timeout_frames`` + its hold
     after the previous one completes, otherwise the machine returns to IDLE;
   * walking/movement (pelvis x shift or a change of the ankle distance over the window)
-    resets the machine;
+    resets the machine; the ankle term counts only frames where both ankles are VISIBLE
+    (``min_visibility``): ankles below the frame edge are extrapolated by MediaPipe and jump during a squat;
   * after the "arm down" step the machine waits ``squat_wait_frames``: a squat -> confidence with a bonus,
     otherwise the base confidence; the signal is emitted ONCE, then a ``cooldown_frames`` pause.
 A false landing is more dangerous than a miss, so the thresholds are strict: holds, timeouts, reset on movement.
@@ -56,7 +57,10 @@ class SineControlConfig:
     # --- movement / walking (resets the machine) ---
     motion_window: int = 10
     max_hip_motion: float = 0.25           # pelvis x shift over the window, in torso lengths
-    max_ankle_sep_variation: float = 0.30  # change of the ankle distance over the window, in torso lengths
+    max_ankle_sep_variation: float = 0.30  # change of the ankle distance over the window, in torso lengths;
+                                           # only frames with both ankles visible count (clip DJI_20261105095429_0001_D:
+                                           # the feet were below the frame in 100 % of the "sit down" frames, visibility
+                                           # 0.04-0.4, and the extrapolated ankles jumped by 0.6-1.1 torso in the squat)
     # --- geometry (in torso lengths) ---
     min_visibility: float = 0.5
     max_torso_tilt_deg: float = 45.0       # the person is standing (torso ~ vertical)
@@ -207,6 +211,7 @@ class SineControl:
             "shoulder_ratio": dist(P.LEFT_SHOULDER, P.RIGHT_SHOULDER) / torso,
             "hip_ratio": dist(P.LEFT_HIP, P.RIGHT_HIP) / torso,
             "ankle_sep": dist(P.LEFT_ANKLE, P.RIGHT_ANKLE) / torso,
+            "ankles_visible": visible(P.LEFT_ANKLE, P.RIGHT_ANKLE),
             "rotation_visible": visible(P.LEFT_SHOULDER, P.RIGHT_SHOULDER, P.LEFT_HIP, P.RIGHT_HIP),
             "arms": {},
             "legs": {},
@@ -278,10 +283,15 @@ class SineControl:
             self._ankle_sep.clear()
             return
         self._hip_x.append(float(feats["hip_mid"][0]))
-        self._ankle_sep.append(float(feats["ankle_sep"]))
+        # An invisible ankle is extrapolated by MediaPipe (e.g. the feet are below the frame edge for a camera on the
+        # ground): its position is noise and jumps when the person squats, so it does not take part in the filter.
+        # With the feet out of frame walking is caught by the pelvis shift alone.
+        self._ankle_sep.append(float(feats["ankle_sep"]) if feats.get("ankles_visible", True) else float("nan"))
         if len(self._hip_x) >= 2:
             hip_motion = float(np.ptp(self._hip_x)) / feats["torso"]
-            ankle_variation = float(np.ptp(self._ankle_sep))
+            seps = np.asarray(self._ankle_sep, dtype=float)
+            seps = seps[np.isfinite(seps)]
+            ankle_variation = float(np.ptp(seps)) if len(seps) >= 2 else 0.0
             self.is_moving = hip_motion > cfg.max_hip_motion or ankle_variation > cfg.max_ankle_sep_variation
 
     def _hold_step(self, matched: bool) -> bool:

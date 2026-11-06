@@ -49,6 +49,7 @@ class DroneCommandPacket:
     CMD_SET_THRUST = 0x10
     CMD_SET_ACTION = 0x11
     CMD_MODE_CHANGE = 0x12
+    CMD_FEEDBACK = 0x13                 # an indication for the person (payloads.FeedbackPayload), node → drone; no motion
 
     CMD_BATTERY_STATUS = 0x20           # battery telemetry (payloads.BatteryStatusPayload), drone → node
 
