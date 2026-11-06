@@ -109,6 +109,9 @@ ARMING_DISABLE_FLAG_NAMES: Tuple[str, ...] = (
     "ARM_SWITCH",
 )
 ARMING_DISABLE_FLAG_NAMES_4_5: Tuple[str, ...] = ARMING_DISABLE_FLAG_NAMES[:26] + ("ARM_SWITCH",)
+# 2026.6 (API 1.48, fc/runtime_config.h @2026.6.2): ARMING_DISABLED_AUTOPILOT = 1 << 28 was inserted,
+# ARMING_DISABLED_ARM_SWITCH moved to bit 29; bits 0..27 are unchanged.
+ARMING_DISABLE_FLAG_NAMES_2026_6: Tuple[str, ...] = ARMING_DISABLE_FLAG_NAMES[:28] + ("AUTOPILOT", "ARM_SWITCH")
 ARMING_DISABLED_MSP_BIT = 16
 
 # msp.c MSP_STATUS: sensors — bit 0 ACC, 1 BARO, 2 MAG, 3 GPS, 4 RANGEFINDER, 5 GYRO, 6 OPTICALFLOW (2025.12)
@@ -283,6 +286,8 @@ class FcStatus:
         names = ARMING_DISABLE_FLAG_NAMES
         if api is not None and not api.at_least(1, 47):
             names = ARMING_DISABLE_FLAG_NAMES_4_5
+        elif api is not None and api.at_least(1, 48):
+            names = ARMING_DISABLE_FLAG_NAMES_2026_6
         return flag_names(self.arming_disable_flags, names)
 
     @property

@@ -98,10 +98,18 @@ class TelemetrySnapshot:
         return None if t is None else now - t
 
 
+# Betaflight serves at most ONE MSP command per port per run of the SERIAL task (msp/msp_serial.c
+# mspProcessPacket: "process one command at a time so as not to block"), and that task runs at
+# serial_update_rate_hz = 100 Hz by default (io/serial.c, fc/tasks.c; 2025.12.1 and 2026.6.2). So one MSP
+# port handles ≤ 100 commands/s; anything above that waits in the UART buffer and delays MSP_SET_RAW_RC.
+MSP_COMMANDS_PER_SECOND_PER_PORT = 100.0
+
+# Telemetry polling: 44 requests/s + MSP_SET_RAW_RC at 50 Hz = 94 commands/s, inside the budget above.
+# (Until 06.11.2026 it was 59 requests/s → 109 commands/s with override, i.e. over the budget.)
 DEFAULT_SCHEDULE_HZ: Dict[int, float] = {
     M.MSP_STATUS: 10.0,
-    M.MSP_ATTITUDE: 20.0,
-    M.MSP_ALTITUDE: 10.0,
+    M.MSP_ATTITUDE: 10.0,
+    M.MSP_ALTITUDE: 5.0,
     M.MSP_ANALOG: 2.0,
     M.MSP_BATTERY_STATE: 2.0,
     M.MSP_RAW_GPS: 5.0,
@@ -137,6 +145,7 @@ class MspBridge:
         self.stats = {"tx_frames": 0, "rx_frames": 0, "timeouts": 0, "errors": 0,
                       "rc_frames": 0, "unsolicited": 0, "link_lost": 0}
         self.last_raw: Dict[int, bytes] = {}
+        self.rx_counts: Dict[int, int] = {}            # cmd → number of decoded replies (telemetry rate check)
 
     # ------------------------------------------------------------------ low level
     def _now(self, now: Optional[float]) -> float:
@@ -273,6 +282,7 @@ class MspBridge:
             return
         s.updated[cmd] = now
         s.time = now
+        self.rx_counts[cmd] = self.rx_counts.get(cmd, 0) + 1
 
     # ------------------------------------------------------------------ handshake
     def handshake(self, require_betaflight: bool = True) -> TelemetrySnapshot:
@@ -323,6 +333,13 @@ class MspBridge:
                 sent.append(cmd)
         return sent
 
+    def planned_command_rate_hz(self, override_rate_hz: Optional[float] = None) -> float:
+        """MSP commands per second this bridge will send: the telemetry schedule plus MSP_SET_RAW_RC."""
+        rate = sum(hz for hz in self.schedule_hz.values() if hz > 0)
+        if override_rate_hz is None and self.override is not None:
+            override_rate_hz = self.override.config.rate_hz
+        return rate + (override_rate_hz or 0.0)
+
     # ------------------------------------------------------------------ control
     def attach_override(self, config: OverrideConfig, guard: Optional[ArmGuard] = None,
                         verify: bool = True) -> RcOverride:
@@ -340,7 +357,7 @@ class MspBridge:
         return self.override
 
     def verify_override_setup(self, config: OverrideConfig, guard: Optional[ArmGuard] = None) -> List[str]:
-        """List of "ERROR: …" / "WARNING: …" strings from the handshake data (empty = everything consistent)."""
+        """List of "ERROR: …" / "WARNING: …" / "INFO: …" strings from the handshake data (empty = everything consistent)."""
         s = self.snapshot
         out: List[str] = []
         guard = guard or ArmGuard(s.mode_ranges, config.arm_channel_indices)
@@ -364,8 +381,14 @@ class MspBridge:
             out.append("ERROR: the RX_MSP feature is enabled (MSP as the only receiver) — bench use only, "
                        "in flight MSP OVERRIDE with a real receiver is required")
         if s.api is not None and s.api.at_least(1, 48):
-            out.append("WARNING: API ≥ 1.48 (Betaflight 2026.6+): per the guide the channels return to the transmitter after "
-                       "300 ms of silence; the message formats of this version were not verified")
+            if s.api.at_least(1, 49):
+                out.append("WARNING: API ≥ 1.49 (Betaflight 2026.12+): serial ports are configured per feature and "
+                           "the message formats of this version were not verified")
+            else:
+                out.append("INFO: API 1.48 (Betaflight 2026.6): the overridden channels return to the transmitter "
+                           "300 ms after MSP frames stop (rx/msp.c RX_MSP_RC_FRAME_FRESH_MS); the replies the bridge "
+                           "reads were compared with the 2026.6.2 sources (compatible: MSP_STATUS_EX gained 2 trailing "
+                           "bytes, ARMING_DISABLED_AUTOPILOT took bit 28)")
         return out
 
     def control_tick(self, now: Optional[float] = None) -> Optional[List[int]]:

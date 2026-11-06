@@ -7,6 +7,10 @@ The RC semantics are reproduced from the 2025.12-maintenance sources:
   * rx/msp.c rxMspFrameReceive: a SET_RAW_RC frame is copied into mspFrame[], channels beyond the end of
     the frame are zeroed; values are HELD until the next frame (no timeout — Betaflight guide:
     on 4.5.x/2025.12.x "held indefinitely").
+  * 2026.6 (SimConfig.msp_rc_fresh_ms = 300, rx/msp.c @2026.6.2 rxMspIsRcChannelFresh): an overridden channel
+    uses the MSP value only if a frame CONTAINING that channel arrived within 300 ms; otherwise the receiver
+    value is used (a dead sender → back to the transmitter after 300 ms, a short frame → the missing
+    channels stay with the transmitter). SimConfig.for_firmware("2026.6") selects this behaviour.
   * rx/msp_override.c rxMspOverrideReadRawRc: for receiver channel chan it takes
     constrain(mspFrame[chan], rx_min_usec, rx_max_usec) if BOXMSPOVERRIDE is active and bit
     chan is set in msp_override_channels_mask; otherwise the receiver value.
@@ -112,6 +116,7 @@ class SimConfig:
     msp_override_channels_mask: int = 0
     msp_override_failsafe: bool = False
     rc_channel_count: int = 16                    # SBUS
+    msp_rc_fresh_ms: Optional[int] = None         # None = 4.5/2025.12 (hold forever); 300 = 2026.6
     aux_lines: List[Sequence[int]] = field(default_factory=lambda: list(AUTHOR_AUX_LINES))
     active_box_ids: List[int] = field(default_factory=lambda: list(DEFAULT_ACTIVE_BOX_IDS))
     features: int = (1 << 3) | (1 << 7) | (1 << 18) | (1 << 22) | (1 << 28)  # RX_SERIAL GPS OSD AIRMODE ANTI_GRAVITY
@@ -123,6 +128,16 @@ class SimConfig:
         M.SerialPortConfig(3, 0, 5, 4, 0, 5), M.SerialPortConfig(4, 2, 5, 4, 0, 5),
         M.SerialPortConfig(5, 0, 5, 4, 0, 5),
     ])
+
+
+    @classmethod
+    def for_firmware(cls, firmware: str = "2025.12") -> "SimConfig":
+        """The author's board on a given firmware line: "2025.12" (2025.12.1, API 1.47) or "2026.6" (2026.6.2, API 1.48)."""
+        if firmware == "2025.12":
+            return cls()
+        if firmware == "2026.6":
+            return cls(api_version=(1, 48), fc_version=(26, 6, 2), fc_version_text="2026.6.2", msp_rc_fresh_ms=300)
+        raise ValueError(f"unknown firmware line {firmware!r}: expected 2025.12 or 2026.6")
 
 
 class FlightControllerSim:
@@ -140,6 +155,7 @@ class FlightControllerSim:
         self.msp_frame: List[int] = [0] * M.MAX_SUPPORTED_RC_CHANNEL_COUNT
         self.msp_frames_received = 0
         self.last_msp_channel_count = 0
+        self.last_msp_frame_time_s: Optional[float] = None
         self.mode_ranges: List[M.ModeRange] = []
         for slot in self.cfg.aux_lines:
             _, pid, aux, start, end = slot[:5]
@@ -233,11 +249,19 @@ class FlightControllerSim:
         # (validateAndFixConfig), so it is equivalent to the receiver value.
         return bool(self.cfg.msp_override_channels_mask) and self.box_active_by_receiver(M.BOX_MSP_OVERRIDE)
 
+    def msp_channel_fresh(self, chan: int) -> bool:
+        """2026.6 rxMspIsRcChannelFresh; always True on 4.5/2025.12 (no freshness check there)."""
+        if self.cfg.msp_rc_fresh_ms is None:
+            return True
+        if self.last_msp_frame_time_s is None or chan >= self.last_msp_channel_count:
+            return False
+        return (self.time_s - self.last_msp_frame_time_s) * 1000.0 <= self.cfg.msp_rc_fresh_ms
+
     def raw_sample(self, chan: int) -> int:
         """rxMspOverrideReadRawRc: receiver channel chan → µs after the MSP override."""
         rx_sample = self.receiver[chan] if chan < len(self.receiver) else 1000
         if self.cfg.msp_override_channels_mask and self.override_active \
-                and (self.cfg.msp_override_channels_mask >> chan) & 1:
+                and (self.cfg.msp_override_channels_mask >> chan) & 1 and self.msp_channel_fresh(chan):
             return max(self.cfg.rx_min_usec, min(self.cfg.rx_max_usec, self.msp_frame[chan]))
         return rx_sample
 
@@ -383,6 +407,7 @@ class FlightControllerSim:
                 self.msp_frame[i] = values[i] if i < count else 0
             self.msp_frames_received += 1
             self.last_msp_channel_count = count
+            self.last_msp_frame_time_s = self.time_s
             self.update_arming()
             return b"", True
         if cmd == M.MSP_SET_ARMING_DISABLED:
@@ -417,8 +442,11 @@ class FlightControllerSim:
             out += struct.pack("<H", 0)
         extra = (flags >> 32).to_bytes(2, "little")
         out += bytes((len(extra),)) + extra
-        out += bytes((29,)) + struct.pack("<I", self.arming_disable_flags)
+        api_148 = tuple(self.cfg.api_version) >= (1, 48)
+        out += bytes((30 if api_148 else 29,)) + struct.pack("<I", self.arming_disable_flags)
         out += bytes((0,))
         out += struct.pack("<H", self.core_temp_c)
         out += bytes((4,))
+        if api_148:
+            out += bytes((1, 0))                   # 1.48: BATTERY_PROFILE_COUNT, current battery profile
         return out
