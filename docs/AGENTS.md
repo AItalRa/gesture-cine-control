@@ -156,9 +156,15 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - [x] Desk-test guide `docs/betaflight/desk_test.md` + the checklist mode `python3 -m msp_bridge.bench --port … --mask 15 --checklist --report …` (06.11.2026; run only against the simulator, incl. pyserial over a pseudo-terminal)
 - [ ] Verification of the bridge on a real board on a bench without propellers (issue #1) — the author runs the guide: USB quick check, then a USB-UART adapter on UART4/UART6 with the Configurator open
 - [ ] Connection to a real Neo 2 via the DJI Mobile SDK — **blocker**: Neo/Neo 2 are not supported in SDK V5 (see MEMORY.md)
-- [ ] Port the gesture pipeline to the phone (MediaPipe)
+- [~] Port the gesture pipeline to the phone (MediaPipe) — path A prototype 06.11.2026: MediaPipe runs ON THE PHONE (`android/`), the gesture logic stays in Python on the laptop (`bench.receive`); builds and passes unit tests, **not verified on a device**. Porting the gesture logic itself to Kotlin is a separate task.
 
 ---
+
+## ANDROID (`android/`) — path A prototype (06.11.2026, issues #8/#9)
+- **What it is:** a Kotlin app that captures the phone's OWN screen (DJI Fly showing the live view shared by Goggles 3) with MediaProjection, or the phone camera, runs MediaPipe HandLandmarker + PoseLandmarker on the phone and sends the landmarks over UDP to `python3 -m bench.receive` on the laptop, which runs the unchanged `vision_engine` and answers with the FSM state and "DRONE WOULD RECEIVE". Measures capture/processing fps, inference time, round trip; has a stopwatch screen for the glass-to-glass method of #8; detects black frames (FLAG_SECURE) and reports them without bypassing.
+- **Rules:** no DJI code, no interaction with DJI Fly beyond what is on the screen, no commands to a drone. Wire protocol `gcc.link/1` is documented in `src/bench/receive.py`; constants shared with Python (model pins, link version) are checked by `tests/test_phone_receiver.py`.
+- **Build:** `cd android && ./gradlew :app:assembleDebug` (needs Google Maven); CI artifact from `.github/workflows/android.yml`. Install steps for a non-developer: `android/README.md`.
+- **Status:** builds, JVM unit tests and lint pass; NOT verified on a phone, with DJI Fly or with Goggles 3 (see MEMORY.md, session 06.11.2026).
 
 ## VISUALIZER (`visualizer/`) — simulator web visualizer
 - **What it is:** a three.js page (0.187.0, MIT, installed from npm) draws the drone, the trajectory flown, the plan of the active move, the human target, the camera field of view and the composition grid (thirds + golden ratio), plus an inset "drone camera view" with the same grid and a target marker. The state is streamed by a Python server over WebSocket.
