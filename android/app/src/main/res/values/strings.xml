@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gesture Cine (path A)</string>
+    <string name="channel_name">Screen capture</string>
+    <string name="host_hint">Laptop IP, e.g. 192.168.1.20</string>
+    <string name="port_hint">UDP port</string>
+    <string name="source_screen">Screen (DJI Fly live view)</string>
+    <string name="source_front">Phone camera, front</string>
+    <string name="source_back">Phone camera, back</string>
+    <string name="pose_lite">Pose lite (fast)</string>
+    <string name="pose_full">Pose full</string>
+    <string name="size_640">640 px</string>
+    <string name="size_960">960 px</string>
+    <string name="models_download">Download models</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="stopwatch">Stopwatch</string>
+    <string name="badge">Status badge over other apps</string>
+</resources>
