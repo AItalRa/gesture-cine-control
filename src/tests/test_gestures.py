@@ -773,5 +773,112 @@ class TestOrbitTails(unittest.TestCase):
             fired.append(g)
         self.assertIn(Gesture.ORBIT, fired)
 
+class TestOrbitViewAngle(unittest.TestCase):
+    """ORBIT robust to the viewing angle (06.11.2026, clip DJI_20261105095429_0001_D, camera on the ground at 3-4 m):
+    the horizontal circle is a flat ellipse in the frame (minor/major 0.08-0.14), the depth from the hand size is
+    noise, the finger is mis-read at the turning points and the right hand vanishes for 1-3 frames."""
+
+    C = (0.45, 0.12)
+    S = 0.03            # a small, distant hand
+
+    def run_traj(self, xs, ys, sizes, drop=(), misread=()):
+        d = GestureDetector()
+        hl = fist(FIST_XY)
+        out = []
+        for i, (x, y, s) in enumerate(zip(xs, ys, sizes)):
+            if i in drop:
+                hands = [hl]
+            elif i in misread:
+                hands = [hl, make_hand((x, y), size=s, fingers="fist")]
+            else:
+                hands = [hl, index_up((x, y), size=s)]
+            out.append(d.detect(hands))
+        return d, out
+
+    def ellipse(self, elev_deg, roll_deg=0.0, turns=2.0, n=70, size_noise=0.05, pos_noise=0.0008, seed=0, R=1.0):
+        rng = np.random.default_rng(seed)
+        th = np.linspace(0.0, 2 * np.pi * turns, n)
+        u, v = R * self.S * np.cos(th), R * self.S * np.sin(th) * np.sin(np.radians(elev_deg))
+        r = np.radians(roll_deg)
+        xs = self.C[0] + u * np.cos(r) - v * np.sin(r) + rng.normal(0, pos_noise, n)
+        ys = self.C[1] + u * np.sin(r) + v * np.cos(r) + rng.normal(0, pos_noise, n)
+        return xs, ys, self.S * (1 + rng.normal(0, size_noise, n))
+
+    def test_flat_ellipse_from_a_low_camera_counts(self):
+        for elev in (6, 10, 25):
+            for seed in range(3):
+                d, out = self.run_traj(*self.ellipse(elev, seed=seed))
+                self.assertIn(Gesture.ORBIT, out, f"elevation {elev} seed {seed}")
+                self.assertEqual(d.last_gesture_info["plane"], "image")
+                self.assertIsNone(d.last_gesture_info["depth_source"])     # 5 % size noise: no depth from size
+
+    def test_tilted_ellipse_counts(self):
+        for roll in (-15.0, 15.0):
+            d, out = self.run_traj(*self.ellipse(12, roll_deg=roll))
+            self.assertIn(Gesture.ORBIT, out, roll)
+
+    def test_noisy_size_gives_no_depth(self):
+        d = GestureDetector()
+        self.assertLess(d._snr(1.0 + np.random.default_rng(1).normal(0, 0.05, 90)), d.ORBIT_DEPTH_MIN_SNR)
+        self.assertGreater(d._snr(1.0 + 0.1 * np.sin(np.linspace(0, 4 * np.pi, 90))), d.ORBIT_DEPTH_MIN_SNR)
+
+    def test_sway_with_8pct_size_noise_is_not_orbit(self):
+        # before 06.11.2026: 4/200 false ORBIT at 8 % size noise (the noise "filled in" the depth)
+        for seed in range(15):
+            rng = np.random.default_rng(seed)
+            t = np.arange(90)
+            xs = self.C[0] + 2 * self.S * np.sin(2 * np.pi * t / 35) + rng.normal(0, 0.002, 90)
+            ys = self.C[1] + rng.normal(0, 0.002, 90)
+            _, out = self.run_traj(xs, ys, 0.064 * (1 + rng.normal(0, 0.08, 90)))
+            self.assertNotIn(Gesture.ORBIT, out, seed)
+
+    def test_figure_eight_is_not_orbit(self):
+        # one lobe of a figure-eight is a closed loop around its own center; the tangent turns only ~260 degrees
+        for seed in range(10):
+            rng = np.random.default_rng(seed)
+            t = np.arange(90)
+            w, ph, A = 2 * np.pi / rng.uniform(25, 45), rng.uniform(0, 2 * np.pi), rng.uniform(1.0, 2.5) * 0.064
+            xs = self.C[0] + A * np.sin(w * t + ph) + rng.normal(0, 0.002, 90)
+            ys = self.C[1] + 0.4 * A * np.sin(2 * (w * t + ph)) + rng.normal(0, 0.002, 90)
+            _, out = self.run_traj(xs, ys, np.full(90, 0.064))
+            self.assertNotIn(Gesture.ORBIT, out, seed)
+
+    def test_arc_diagonal_and_random_wander_are_not_orbit(self):
+        for seed in range(10):
+            rng = np.random.default_rng(seed)
+            t = np.arange(90)
+            w, A = 2 * np.pi / rng.uniform(25, 45), rng.uniform(1.0, 2.5) * 0.064
+            x = A * np.sin(w * t)
+            a = rng.uniform(0, np.pi)
+            walk = np.cumsum(rng.normal(0, 0.004, (90, 2)), 0)
+            walk = np.apply_along_axis(lambda c: np.convolve(c, np.ones(7) / 7, "same"), 0, walk)
+            for name, (dx, dy) in {"arc": (x, 0.4 * x ** 2 / A), "diagonal": (x * np.cos(a), x * np.sin(a)),
+                                   "wander": (walk[:, 0], walk[:, 1])}.items():
+                xs = self.C[0] + dx + rng.normal(0, 0.002, 90)
+                ys = self.C[1] + dy + rng.normal(0, 0.002, 90)
+                _, out = self.run_traj(xs, ys, 0.064 * (1 + rng.normal(0, 0.03, 90)))
+                self.assertNotIn(Gesture.ORBIT, out, f"{name} seed {seed}")
+
+    def test_lost_hand_and_misread_finger_do_not_restart_the_circle(self):
+        xs, ys, sizes = self.ellipse(12, turns=1.3, n=46)
+        drop, misread = {12, 13, 14}, {22, 23, 24, 35}        # as on the clip: 1-3 frames each
+        d, out = self.run_traj(xs, ys, sizes, drop=drop, misread=misread)
+        self.assertIn(Gesture.ORBIT, out)
+        # on main before 06.11.2026 a lost hand reset the window: the same trajectory gave no ORBIT
+        self.assertGreaterEqual(d.last_gesture_info["index_up_share"], GestureDetector.ORBIT_MIN_INDEX_UP_SHARE)
+
+    def test_long_loss_restarts(self):
+        xs, ys, sizes = self.ellipse(12, turns=1.3, n=46)
+        _, out = self.run_traj(xs, ys, sizes, drop=set(range(20, 20 + GestureDetector.ORBIT_POSE_GRACE_FRAMES + 2)))
+        self.assertNotIn(Gesture.ORBIT, out)
+
+    def test_mostly_misread_finger_is_not_orbit(self):
+        # the hand draws the circle, but the finger is up in fewer than ORBIT_MIN_INDEX_UP_SHARE of the frames
+        xs, ys, sizes = self.ellipse(12)
+        misread = {i for i in range(len(xs)) if i % 2}        # every second frame: a fist instead of the finger
+        _, out = self.run_traj(xs, ys, sizes, misread=misread)
+        self.assertNotIn(Gesture.ORBIT, out)
+
+
 if __name__ == "__main__":
     unittest.main()

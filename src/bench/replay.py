@@ -323,6 +323,7 @@ def _detector_state(det: GestureDetector, left: Optional[LandmarkData], right: O
     out["orbit_n"] = len(det.orbit_points)
     out["orbit_rotation_image_turns"] = round(float(det.orbit_rotation) / (2 * math.pi), 3)
     out["orbit_depth_range_hand"] = round(float(det.orbit_depth_range), 3)
+    out["orbit_axis_ratio"] = round(float(getattr(det, "orbit_axis_ratio", 0.0)), 3)
     out["orbit_step_ratio"] = round(float(det.orbit_step_ratio), 3) if math.isfinite(det.orbit_step_ratio) else None
     start = det.rocket_start
     out["rocket_frames"] = None if start is None else int(start["frames"])
