@@ -6,6 +6,13 @@ telemetry and (with a flag) a readback of MSP_RC while sending a distinctive sti
     PYTHONPATH=. python3 -m msp_bridge.bench --sim                      # no hardware, simulator
     PYTHONPATH=. python3 -m msp_bridge.bench --port /dev/ttyUSB0        # real flight controller
     PYTHONPATH=. python3 -m msp_bridge.bench --port /dev/ttyUSB0 --stream 5   # + a 5 s pattern
+    PYTHONPATH=. python3 -m msp_bridge.bench --port /dev/ttyUSB0 --mask 15 --checklist --report desk_report.md
+    PYTHONPATH=. python3 -m msp_bridge.bench --sim --sim-firmware 2026.6 --mask 15 --checklist
+
+--checklist runs the step-by-step desk test of msp_bridge/checklist.py (link, firmware, configuration,
+telemetry, override on/off, dead sender, short frame, ARM refusal) and, with --report, writes a Markdown
+report without identifiers (no UID, signature, craft name, port serial suffix, date/time).
+Step-by-step instructions for a person: docs/betaflight/desk_test.md.
 
 Stick pattern: roll +0.2 (1600), pitch −0.2 (1400), yaw 0 (1500); throttle is not touched
 (profile mask 11). Arming from code is impossible: ArmGuard rejects the ARM channel.
@@ -24,8 +31,9 @@ import time
 from communication_real_world.device_profile import load_profile
 from msp_bridge import messages as M
 from msp_bridge.bridge import LinkLost, MspBridge, MspError, MspTimeout
+from msp_bridge.checklist import ChecklistOptions, ConsoleOperator, DeskChecklist, SimOperator, redact_port
 from msp_bridge.control import OverrideConfig
-from msp_bridge.fc_sim import FlightControllerSim
+from msp_bridge.fc_sim import FlightControllerSim, SimConfig
 from msp_bridge.transport import LoopbackTransport, SerialTransport, TransportError
 
 
@@ -45,18 +53,31 @@ def main(argv=None, out=sys.stdout) -> int:
     ap.add_argument("--telemetry", type=float, default=2.0, help="seconds of telemetry polling")
     ap.add_argument("--stream", type=float, default=0.0,
                     help="seconds to send the stick pattern via MSP_SET_RAW_RC (0 = do not send)")
-    ap.add_argument("--mask", type=int, default=None, help="override mask (default from the profile)")
+    ap.add_argument("--mask", type=int, default=None,
+                    help="override mask (default from the profile); must equal msp_override_channels_mask on the FC")
+    ap.add_argument("--failsafe-throttle", type=int, default=None,
+                    help="throttle of the neutral frame when throttle is in the mask (bench default: 1000)")
+    ap.add_argument("--checklist", action="store_true", help="run the step-by-step desk-test checklist")
+    ap.add_argument("--report", help="with --checklist: write a Markdown report to this file")
+    ap.add_argument("--wait", type=float, default=30.0, help="with --checklist: seconds to wait for each switch flip")
+    ap.add_argument("--no-short-frame", action="store_true", help="with --checklist: skip the short-frame step")
+    ap.add_argument("--sim-firmware", default="2025.12", choices=("2025.12", "2026.6"),
+                    help="with --sim: which Betaflight line the simulator behaves like")
+    ap.add_argument("--sim-fc-mask", type=int, default=None,
+                    help="with --sim: msp_override_channels_mask of the simulated FC (default = --mask)")
     args = ap.parse_args(argv)
 
     profile = load_profile(args.profile)
+    mask = args.mask if args.mask is not None else int(profile.raw["msp"]["override_mask"])
     sim = None
     if args.sim:
         host, fc = LoopbackTransport.pair()
-        sim = FlightControllerSim(fc)
-        sim.cfg.msp_override_channels_mask = args.mask if args.mask is not None else profile.raw["msp"]["override_mask"]
+        sim = FlightControllerSim(fc, SimConfig.for_firmware(args.sim_firmware))
+        sim.cfg.msp_override_channels_mask = args.sim_fc_mask if args.sim_fc_mask is not None else mask
         sim.set_mode_range(M.BOX_MSP_OVERRIDE, 5, 1800, 2100)
         transport = host
-        print("[sim] the author's flight controller simulator (SPBE/SPEEDYBEEF405AIO, 2025.12.1) on loopback", file=out)
+        print(f"[sim] the author's flight controller simulator (SPBE/SPEEDYBEEF405AIO, {sim.cfg.fc_version_text}) "
+              "on loopback", file=out)
     elif args.port:
         try:
             transport = SerialTransport(args.port, args.baud)
@@ -74,6 +95,18 @@ def main(argv=None, out=sys.stdout) -> int:
         if sim is not None:
             sim.service()
             sim.tick(0.005)
+
+    overrides = {"mask": mask}
+    thr_masked = OverrideConfig.from_profile(profile, mask=0b1011).channel_map.index("throttle")
+    if mask & (1 << thr_masked):
+        overrides["failsafe_throttle_us"] = args.failsafe_throttle if args.failsafe_throttle is not None else 1000
+        print(f"Throttle is in the mask: neutral-frame throttle {overrides['failsafe_throttle_us']} µs "
+              "(bench value, propellers off; a real value is needed in the profile before flight)", file=out)
+    elif args.failsafe_throttle is not None:
+        overrides["failsafe_throttle_us"] = args.failsafe_throttle
+
+    if args.checklist:
+        return _run_checklist(args, bridge, profile, overrides, sim, out)
 
     try:
         snap = bridge.handshake()
@@ -95,7 +128,7 @@ def main(argv=None, out=sys.stdout) -> int:
             print(f"  mode {mr.box_name:<24} channel {mr.channel_index + 1:>2} (AUX{mr.aux_channel_index + 1}) "
                   f"{mr.start_us}–{mr.end_us}", file=out)
 
-    cfg = OverrideConfig.from_profile(profile, **({"mask": args.mask} if args.mask is not None else {}))
+    cfg = OverrideConfig.from_profile(profile, **overrides)
     problems = bridge.verify_override_setup(cfg)
     print(f"Bridge mask {cfg.mask} = {cfg.masked_names}, {cfg.rate_hz:g} Hz, {cfg.channel_count} channels", file=out)
     print("IMPORTANT: the flight controller's msp_override_channels_mask cannot be read over MSP — verify in the CLI: get msp_override_channels_mask", file=out)
@@ -162,6 +195,38 @@ def main(argv=None, out=sys.stdout) -> int:
               f"turns MSP OVERRIDE off (4.5/2025.12).", file=out)
     bridge.close()
     return 0
+
+
+def _run_checklist(args, bridge, profile, overrides, sim, out) -> int:
+    cfg = OverrideConfig.from_profile(profile, **overrides)
+    options = ChecklistOptions(wait_s=args.wait, telemetry_s=max(args.telemetry, 1.0),
+                               short_frame=not args.no_short_frame,
+                               port_label="simulator" if sim is not None else redact_port(args.port))
+    if sim is not None:
+        last = {"t": time.monotonic()}
+
+        def service():
+            now = time.monotonic()
+            sim.service()
+            sim.tick(now - last["t"])
+            last["t"] = now
+        operator = SimOperator(sim)
+    else:
+        service = None
+        operator = ConsoleOperator(out)
+    print("DESK TEST — PROPELLERS OFF. The checklist will ask you to flip the MSP OVERRIDE switch; "
+          "it never arms the flight controller.", file=out)
+    checklist = DeskChecklist(bridge, cfg, options, operator=operator, out=out, service=service)
+    checklist.run()
+    bridge.close()
+    print(f"\nOVERALL: {checklist.overall}", file=out)
+    print("Turn MSP OVERRIDE OFF before you unplug anything (on 2025.12 the last frame is held while it is on).",
+          file=out)
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as fh:
+            fh.write(checklist.report_markdown() + "\n")
+        print(f"Report written: {args.report}", file=out)
+    return {"PASS": 0, "WARN": 0, "SKIP": 0}.get(checklist.overall, 7)
 
 
 if __name__ == "__main__":

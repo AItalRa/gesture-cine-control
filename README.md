@@ -45,7 +45,7 @@ The end result of this track:
 | Phone app | Application logic exists in Python (`src/mobile_app/`: state machine, landing confirmation, UDP client). There is no phone interface yet. The webcam demo below is the way to try the gestures today. |
 | Hardware list | Study done: [`docs/research/companion_computer.md`](docs/research/companion_computer.md) (path A — configuration C, path B — configuration A). Not yet built or flown. |
 | Recognition software | Gesture engine and MSP bridge written and tested in simulation. Not yet run on a phone with the Goggles 3 live view (path A) or on an onboard computer (path B). |
-| Betaflight setup | The bridge uses the MSP OVERRIDE mode; the reference flight controller dumps are in `betaflight-dumps/`. Not yet checked on a board. |
+| Betaflight setup | The bridge uses the MSP OVERRIDE mode; the reference flight controller dumps are in `betaflight-dumps/`. Step-by-step desk test: [`docs/betaflight/desk_test.md`](docs/betaflight/desk_test.md). Not yet checked on a board. |
 
 ## Gestures
 
@@ -68,14 +68,14 @@ Each item is implemented in `src/` and has unit tests that run without a camera,
 - **Long-range "land" signal.** SineControl reads one body-pose signal: turn sideways, stretch the arm forward, lower it. 34 tests.
 - **Landing with confirmation.** The land signal never lands the drone by itself. The pose has to be held for 3 s, the person can cancel by dropping the left fist, and the request times out. 45 tests.
 - **Framing and composition.** Golden-ratio placement at 38.2 % / 61.8 % of the frame, one heading convention shared by the simulator and the visualizer, two portrait shots (face and shoulders, waist up), a guard that keeps a hand from covering the face, and motion limits derived from anonymized DJI Neo 2 telemetry. The default minimum distance to a person is 1.2 m; a portrait may go down to 0.5 m when the planner is told so. 38 + 33 + 12 tests.
-- **MSP bridge to Betaflight.** A pure-stdlib codec for MSP v1 and v2, the Betaflight message table, telemetry in SI units, and RC override at 50 Hz through the MSP OVERRIDE mode. The code cannot arm the drone by design: the ARM channel is read from the flight controller and refused. A flight-controller simulator and a bench CLI are included. 44 tests. Checked against Betaflight source code, not against a board.
+- **MSP bridge to Betaflight.** A pure-stdlib codec for MSP v1 and v2, the Betaflight message table, telemetry in SI units, and RC override at 50 Hz through the MSP OVERRIDE mode. The code cannot arm the drone by design: the ARM channel is read from the flight controller and refused. A flight-controller simulator (Betaflight 2025.12 and 2026.6 behaviour) and a bench CLI with a desk-test checklist are included. 61 tests. Checked against Betaflight source code (2025.12.1 and 2026.6.2), not against a board.
 - **Test bench on real video.** `src/bench/` extracts hand and pose landmarks from a video with MediaPipe Tasks, replays them through the same gesture code offline, compares the result with a label file, reports recall, precision, latency and false landings, and searches thresholds. Videos never enter the repository, only landmarks and labels. 43 tests plus a synthetic clip that exercises the whole pipeline.
 - **Simulator, protocol, visualizer.** A drone simulator with a cinematic controller, a command protocol with device addressing and profiles, a battery fail-safe, and a three.js web visualizer fed over WebSocket.
 - **Hardware study.** Compares onboard computers, flight controllers, sensors and firmware versions for this task. Its conclusion: a self-built 2.2-inch ducted quad of 150–200 g with battery for indoor use, an onboard computer under 20 g, and Betaflight 2026.6 for position hold without GPS. Each figure is marked as read from a primary source, taken from search results only, or computed.
 
 ## What is not done yet
 
-- The MSP bridge has not been connected to a real flight controller. The next step is a desk test on a SpeedyBee F405 AIO without propellers.
+- The MSP bridge has not been connected to a real flight controller. The next step is a desk test on a SpeedyBee F405 AIO without propellers: follow [`docs/betaflight/desk_test.md`](docs/betaflight/desk_test.md), which runs a checklist and writes a report without identifiers.
 - No real gesture videos have been run through the bench. Every threshold was tuned on synthetic data.
 - Nothing has run on an onboard computer. There are no measured frame rates for MediaPipe Hands or Pose on boards under 20 g.
 - Indoor position hold (optical flow plus a ToF rangefinder) is studied, not implemented.
@@ -145,7 +145,10 @@ The bench and the bridge also run without any hardware:
 cd src
 PYTHONPATH=. python3 -m bench demo
 PYTHONPATH=. python3 -m msp_bridge.bench --sim --stream 2
+PYTHONPATH=. python3 -m msp_bridge.bench --sim --mask 15 --checklist
 ```
+
+On a real board, follow the [desk-test guide](docs/betaflight/desk_test.md).
 
 ## Repository layout
 
@@ -159,7 +162,7 @@ PYTHONPATH=. python3 -m msp_bridge.bench --sim --stream 2
 | `src/communication*/`, `src/hardware_interface/`, `src/profiles/` | command protocol, device addressing and profiles, fail-safe |
 | `src/tools/` | stdlib-only extractors for DJI video telemetry (`--anonymize` drops location) |
 | `src/tests/` | unit tests and scenario scripts |
-| `docs/` | gesture spec, hardware study, engineering log (`MEMORY.md`), task notes (`AGENTS.md`) |
+| `docs/` | gesture spec, hardware study, Betaflight desk-test guide (`betaflight/desk_test.md`), engineering log (`MEMORY.md`), task notes (`AGENTS.md`) |
 | `data/` | anonymized telemetry from DJI Neo 2 and O4 Air Unit Pro footage, field map |
 | `betaflight-dumps/` | Betaflight CLI dumps of the test flight controller (SpeedyBee F405 AIO) |
 | `evidence/` | original correspondence with DJI, kept unchanged |

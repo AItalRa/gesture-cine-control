@@ -9,6 +9,8 @@ Contents:
                stick rate limiters, a command source watchdog, ARM prohibition (ArmGuard)
   fc_sim     — a flight controller simulator that answers MSP (no hardware)
   bridge     — MspBridge: handshake, scheduled telemetry, BatteryStatusPayload, sensor_data
+  checklist  — DeskChecklist: the props-off desk test on a real flight controller, report without identifiers
+  bench      — command line: python -m msp_bridge.bench (--sim | --port …) [--stream N | --checklist]
 Standard library only; pyserial is needed only for a real port.
 """
 from msp_bridge.codec import (MSP_V1, MSP_V2_NATIVE, MSP_V2_OVER_V1, DIR_ERROR, DIR_REQUEST, DIR_RESPONSE,
@@ -21,6 +23,8 @@ from msp_bridge.control import (ArmAttemptError, ArmGuard, ChannelMap, OverrideC
                                 RcOverride, SlewLimiter, LOSS_NEUTRAL_HOLD, LOSS_STOP,
                                 STATE_IDLE, STATE_SOURCE_LOST, STATE_STOPPED, STATE_STREAMING)
 from msp_bridge.fc_sim import FlightControllerSim, SimConfig, SimBattery, SimGps, AUTHOR_AUX_LINES
-from msp_bridge.bridge import MspBridge, MspError, MspTimeout, LinkLost, TelemetrySnapshot, DEFAULT_SCHEDULE_HZ
+from msp_bridge.bridge import (MspBridge, MspError, MspTimeout, LinkLost, TelemetrySnapshot, DEFAULT_SCHEDULE_HZ,
+                               MSP_COMMANDS_PER_SECOND_PER_PORT)
+from msp_bridge.checklist import ChecklistOptions, DeskChecklist, StepResult, redact_port
 
 __all__ = [name for name in dir() if not name.startswith("_")]

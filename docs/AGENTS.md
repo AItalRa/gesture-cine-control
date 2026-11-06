@@ -63,12 +63,13 @@ The codebase is **WORKING (at a basic level)**. Stage 1 is complete:
 - ✅ `protocol.py` — added `CMD_SET_THRUST`, `CMD_SET_ACTION`, `CMD_MODE_CHANGE`
 - ✅ `simulator/drone.py` — consolidated + `Obstacle` + `step()` + `get_sensor_data()` + `apply_control()`
 
-### Tests: 36/36 files green, 476 unit tests (run of 06.11.2026, branch `feat/gestures-clip-fixes`; before it 34/34 files, 446 unit). Per-file history below is from 01.11.2026.
+### Tests: 37/37 files green, 493 unit tests (run of 06.11.2026, branch `feat/desk-test-guide` after merging `main` with `feat/gestures-clip-fixes`: 36/36 files, 476 unit, + `test_msp_checklist.py` 17; before both 34/34 files, 446 unit). Per-file history below is from 01.11.2026.
 ### Tests: 34/34 files green (run of 01.11.2026, branch `merge/2026-11-01` — main after merging PR #1–#5)
 Run: `cd src && PYTHONPATH=. python3 <file>.py`.
 Unit (13 files, 418 tests): `tests/test_gestures.py` 76, `tests/test_land_confirm.py` 45, `tests/test_msp_bridge.py` 44, `tests/test_bench.py` 43, `tests/test_cinematography.py` 38, `tests/test_sine_control.py` 34, `tests/test_visualizer.py` 34, `tests/test_framing.py` 33, `tests/test_protocol_addressing.py` 28, `tests/test_battery_failsafe.py` 15, `tests/test_device_profiles.py` 14, `tests/test_motion_limits.py` 12, `tests/test_communication_robustness.py` 2.
 Scenarios (21 files, rc=0, some with asserts): `main.py`, `test_ekf_dynamic.py`, `test_simple.py`, `system_integration_test.py`, `tests/autonomous_demo.py`, `tests/closed_loop_simulation.py`, `tests/dynamic_environment_test.py`, `tests/full_system_integration.py`, `tests/full_system_loop_test.py`, `tests/integration_test.py`, `tests/mobile_app_integration_test.py`, `tests/real_world_protocol_test.py`, `tests/robustness_test.py`, `tests/test_noise_resilience.py`, `tests/test_simulated_drone.py`, `tests/vision_logic_test.py`, `tests/synthetic_hands.py`, `tests/synthetic_pose.py`, `tests/__init__.py`, `simulation/test_filters.py`, `simulation/test_scenario.py`.
 Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added 5 unit files, no reds.
+**Desk-test branch (06.11.2026, `feat/desk-test-guide`): 34/34 → 35/35 files on its own, 37/37 after merging `main`** (`python3 src/run_tests.py`); new `tests/test_msp_checklist.py` (17 tests: desk-test checklist against the simulator on 2025.12 and 2026.6, faults, report privacy); `tests/test_msp_bridge.py` still 44.
 
 ### Gesture system — ALIGNED WITH GESTURES_SPEC.md, including the second round of decisions (items 5–7, 01.11.2026, synthetic). Composition — IMPLEMENTED. SineControl — "sit down" state machine + landing with confirmation in MobileNode/MobileAppManager (synthetic). NOTHING has been verified on a camera.
 
@@ -152,7 +153,8 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - [x] Addressed protocol v2 + JSON routing table (`communication_real_world/addressing.py`, `profiles/routes.json`)
 - [x] Device profiles `profiles/neo2.json`, `profiles/fpv_f405.json` + battery fail-safe (`failsafe.py`)
 - [x] MSP bridge to SpeedyBee F405 AIO / Betaflight 2025.12.1 (MSP API 1.47; compatible with 4.5.2 / 1.46) — `msp_bridge/`: v1/v2 codec, telemetry in SI, MSP_SET_RAW_RC at 50 Hz in MSP OVERRIDE mode, flight controller simulator, 44 tests (01.11.2026, in simulation)
-- [ ] Verification of the bridge on a real board on a bench without propellers (issue #6) (`python3 -m msp_bridge.bench --port …`), UART4 and MSP OVERRIDE mode setup in the CLI — waiting for the author
+- [x] Desk-test guide `docs/betaflight/desk_test.md` + the checklist mode `python3 -m msp_bridge.bench --port … --mask 15 --checklist --report …` (06.11.2026; run only against the simulator, incl. pyserial over a pseudo-terminal)
+- [ ] Verification of the bridge on a real board on a bench without propellers (issue #1) — the author runs the guide: USB quick check, then a USB-UART adapter on UART4/UART6 with the Configurator open
 - [ ] Connection to a real Neo 2 via the DJI Mobile SDK — **blocker**: Neo/Neo 2 are not supported in SDK V5 (see MEMORY.md)
 - [~] Port the gesture pipeline to the phone (MediaPipe) — path A prototype 06.11.2026: MediaPipe runs ON THE PHONE (`android/`), the gesture logic stays in Python on the laptop (`bench.receive`); builds and passes unit tests, **not verified on a device**. Porting the gesture logic itself to Kotlin is a separate task.
 
@@ -237,7 +239,12 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
   5. `msp_override_failsafe = OFF` (as in the dump): loss of the RC link → the standard failsafe (GPS Rescue) even with override active. Do not enable it.
   6. `msp_override_channels_mask` is **not read** over MSP (it is not in MSP_RX_CONFIG, checked against `msp.c`) — verify in the CLI with `get msp_override_channels_mask`.
   7. In MSP_STATUS the mode bits are indices of the **active** boxes in MSP_BOXIDS order; without the BOXIDS list they cannot be decoded (`msp_box.c`).
-  8. MSP_SET_ARMING_DISABLED(1) sets ARMING_DISABLED_MSP and **disarms** (`msp.c`) — in the code there is only `bench_inhibit_arming()` for the bench, which refuses when ARMED.
+  8. MSP_SET_ARMING_DISABLED(1) sets ARMING_DISABLED_MSP and **disarms** (`msp.c`) — in the code there is only `bench_inhibit_arming()` for the bench, which refuses when ARMED. The flag is kept **per MSP port** (`mspArmingDisableByDescriptor`): arming is allowed again only when every port lifted it. The Configurator sets it on connect; its Motors-tab switch ("enable motor control and arming") lifts it.
+  9. **At most 3 MSP ports** (`MAX_MSP_PORT_COUNT 3`, `msp/msp_serial.h`, 2025.12.1 and 2026.6.2). A 4th MSP port makes `isSerialConfigValid()` fail and `validateAndFixConfig()` runs `PG_RESET(serialConfig)` on save — **all port settings return to defaults** (receiver, DJI, GPS lost). The author's board already has MSP on USB, UART1 (default, BT module) and UART3 (DJI) → free a slot (MSP off on UART1) before enabling MSP on UART4/UART6, or build with the custom define `MAX_MSP_PORT_COUNT=4` (Serial.md, since 2025.12). The Ports tab of Betaflight App 2025.12.2 does not enforce the limit.
+  10. **One MSP command per port per SERIAL-task run** (`mspProcessPacket`: "process one command at a time"), task at `serial_update_rate_hz` = 100 Hz → ≤ 100 commands/s per port. `DEFAULT_SCHEDULE_HZ` was lowered on 06.11.2026 (ATTITUDE 20 → 10, ALTITUDE 10 → 5 Hz): 44 requests/s + 50 frames/s = 94/s (before: 109/s, over the budget). `MspBridge.planned_command_rate_hz()`.
+  11. MSP ports are independent (own parser state each); `MSP_SET_RAW_RC` from **any** port overwrites the same `mspFrame[]` — no priority, the last sender wins. A CLI open on USB does not stop MSP on the UART; `save`/`exit` reboot. A lone `R` (reboot_character) or `#` outside a frame + 100 ms silence on a disarmed board → bootloader / CLI on that port (`mspProcessPendingRequest`).
+  12. On RC link loss all channels, the MSP-overridden ones included, get Stage 1 failsafe values 300 ms after the last good packet (`rx/rx.c` `detectAndApplySignalLossBehaviour`, with `msp_override_failsafe = OFF`).
+  13. 2026.6.2 vs 2025.12.1 (compared case by case in `msp.c`): the replies the bridge reads are compatible — MSP_STATUS_EX gained 2 trailing bytes (battery profiles), MSP_FC_VERSION omits the string only on the VTX port, `ARMING_DISABLED_AUTOPILOT` = bit 28 and ARM_SWITCH moved to bit 29 (handled: `ARMING_DISABLE_FLAG_NAMES_2026_6`). 2026.6: a channel is taken from MSP only if a frame containing it arrived within 300 ms (`rxMspIsRcChannelFresh`) — dead sender → receiver after 300 ms, short frame → receiver.
 - **Arming from code is impossible by construction:** `ArmGuard` takes the ARM channel from MSP_MODE_RANGES (for the author AUX4 = channel 8, 1800–2100), rejects a mask containing this channel and any value from the ARM range; `set_aux()` for the ARM channel is an error; the default mask is 11 (roll, pitch, yaw — throttle stays with the pilot); the first frame after `start()` is neutral; `verify_override_setup()` checks `map`, `rx_min/max_usec`, the presence of mode 50, `feature RX_MSP` (bench only), ARM on a transmitter channel.
 - **Connecting to the author's SpeedyBee F405 AIO** (dumps in `betaflight-dumps/`, target config, ArduPilot wiki):
 
@@ -251,19 +258,20 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
   | UART5 | PC12/PD2 | GPS (2) | taken |
   | UART6 | PC6/PC7 | free (0); standard RC-in per the target config | spare |
 
-  Wires: T4 → computer RX, R4 ← computer TX, common GND, 3.3 V TTL levels; 115200 8N1 (from `serial … 115200`). CLI (2025.12 prints port names; the form with a number is from 4.5):
+  Wires: T4 → computer RX, R4 ← computer TX, common GND, 3.3 V TTL levels, the adapter's VCC not connected; 115200 8N1 (from `serial … 115200`). CLI (2025.12.1 and 2026.6.2 `cliSerial` accept the port name or the legacy number, `serial 3` = UART4):
   ```
-  serial UART4 1 115200 57600 0 115200     # 4.5: serial 3 1 115200 57600 0 115200
-  set msp_override_channels_mask = 11       # roll, pitch, yaw with AETR; with throttle — 15 (then set failsafe_throttle_us in the profile)
+  serial UART1 0 115200 57600 0 115200     # FIRST free an MSP slot (max 3 MSP ports, see fact 9)
+  serial UART4 1 115200 57600 0 115200
+  set msp_override_channels_mask = 15       # channels 1–4 (the author's choice for the desk test, 06.11.2026); the profile still says 11
   set msp_override_failsafe = OFF           # already OFF in the dump
-  save
   aux 8 50 5 1800 2100 0 0                  # MSP OVERRIDE on a free switch (example: AUX6 = channel 10, slot 8 is free in the 2025.12 backup)
-  save
+  save                                      # one save is enough: validateAndFixConfig runs with the mask already set
   get msp_override_channels_mask            # read it back: the flight controller strips the switch channel's bit itself
   ```
-  The mask in `profiles/fpv_f405.json` → `msp.override_mask` and `msp.msp_override_aux_channel` must match the CLI.
-- **Bench check without propellers** (Betaflight guide + our bench): 1) `python3 -m msp_bridge.bench --port /dev/ttyUSB0` — handshake (BTFL 2025.12.1, API 1.47, SPBE), `map AETR1234`, 885/2115, the list of ports and modes, "override settings are consistent"; 2) `--stream 5` with MSP OVERRIDE **off** → MSP_RC shows the transmitter; 3) turn the switch on → roll/pitch/yaw show 1600/1400/1500, throttle and AUX — from the transmitter; 4) turn off → the transmitter instantly; 5) turn the switch on **without** the bench running → the mask channels at 885 (a short/missing frame) — this is as it should be, it is the reason to stream beforehand; 6) with override on, kill the process → the flight controller holds the last frame (4.5/2025.12), only the switch will return it; 7) ARM from the transmitter while the bench is running — the bridge does not interfere and never arms by itself.
-- **Not verified:** everything on a real board; the presence of the T4/R4 pads on the author's board revision; the numeric form `serial 3 …` in the 2025.12 CLI; the 2026.6+ formats (API ≥ 1.48); the link of `FlightControllerSim.update_from_drone()` to the `simulator/` physics.
+  The mask in `profiles/fpv_f405.json` → `msp.override_mask` and `msp.msp_override_aux_channel` must match the CLI; until the profile becomes 15, run the bridge with `--mask 15`. Full step-by-step guide: `docs/betaflight/desk_test.md`.
+- **Desk-test checklist** (06.11.2026, `msp_bridge/checklist.py`, `bench --checklist [--report file.md]`): link → firmware line (2025.12 WARN "held forever", 2026.6 PASS) → configuration (ARM on a switch, MSP OVERRIDE assigned, map, rx range, MSP ports ≤ 3, receiver port still set) → telemetry (replies per message, planned command load) → override OFF / ON / release → dead sender (HELD vs RETURNED in ms) → short frame (885 vs receiver) → ARM refusal. The operator only flips the switch; it is detected via MSP_STATUS. The probe frame puts distinct values on every channel (sticks 1600/1400/1550, throttle 1150 if masked else 1100, AUX marker outside every mode range — never an ARM value), which **measures the flight controller's effective mask** and fails on a mismatch with `--mask` or if ARM follows MSP. The checklist polls 42 requests/s (92 commands/s with frames). Report: no UID (MSP_UID never requested), no signature, craft name, date/time or port serial suffix (`redact_port`). The simulator has `SimConfig.for_firmware("2026.6")` (300 ms freshness). Verified: simulator only, incl. pyserial over a pty.
+- **Older manual bench check without propellers** (Betaflight guide + our bench): 1) `python3 -m msp_bridge.bench --port /dev/ttyUSB0` — handshake (BTFL 2025.12.1, API 1.47, SPBE), `map AETR1234`, 885/2115, the list of ports and modes, "override settings are consistent"; 2) `--stream 5` with MSP OVERRIDE **off** → MSP_RC shows the transmitter; 3) turn the switch on → roll/pitch/yaw show 1600/1400/1500, throttle and AUX — from the transmitter; 4) turn off → the transmitter instantly; 5) turn the switch on **without** the bench running → the mask channels at 885 (a short/missing frame) — this is as it should be, it is the reason to stream beforehand; 6) with override on, kill the process → the flight controller holds the last frame (4.5/2025.12), only the switch will return it; 7) ARM from the transmitter while the bench is running — the bridge does not interfere and never arms by itself.
+- **Not verified:** everything on a real board; the presence of the T4/R4 (and T6/R6) pads on the author's board revision; whether UART1 really goes to the BT module; whether the BT module or the DJI unit send MSP_SET_RAW_RC; the `MAX_MSP_PORT_COUNT=4` custom build; 2026.12+ (API ≥ 1.49, per-feature serial settings); the link of `FlightControllerSim.update_from_drone()` to the `simulator/` physics. Checked since 01.11: the numeric form `serial 3 …` is accepted by the 2025.12.1 CLI (`cliSerial`); the 2026.6.2 reply formats (fact 13).
 
 ## ARCHITECTURAL LAYERS
 1. **Edge Layer (Drone):** DJI Neo 2 — closed firmware, control only through the DJI SDK.
@@ -284,13 +292,13 @@ Use the skill tool to load a skill when a task matches its description.
 
 ---
 
-## Open tasks for contributors (issues, 01.11.2026)
+## Open tasks for contributors (issues, 01.11.2026; numbers checked against GitHub 06.11.2026)
 The repository is public; tasks for external contributors are moved to GitHub Issues with the labels `good first issue` / `help wanted`:
-1. (#6) Verification of `msp_bridge` on a real SpeedyBee F405 AIO on a bench without propellers (hardware needed).
-2. (#7) A dataset of clips with gestures for the `bench/` bench (shooting per the scenario above, labeling `*.labels.txt`, landmarks without video).
-3. (#8) Running `bench extract` / MediaPipe Hands+Pose on a lightweight onboard computer (Radxa ZERO 3W, Pi Zero 2 W): measure FPS — `research/companion_computer.md` does not have these numbers.
-4. (#9) Indoor position hold: optical flow + ToF (MTF-02P) with Betaflight 2026.6 — link it to the `profiles/fpv_f405.json` profile and the bridge.
-5. (#10) Verification of the gesture heuristics (`_is_flat_palm`, the sign of the palm normal for ROCKET, handedness) on real MediaPipe output. — **done on one clip 05.11.2026** (issue #5): the normal sign was inverted and is fixed, the handedness label is used as is; `_is_flat_palm` worked on the author's flat palm (r_flat = 1 in all sweep frames).
-6. (#11) GitHub Actions: running the test suite on every PR. — **done 01.11.2026**: `.github/workflows/tests.yml` (Python 3.10 and 3.12, numpy only) runs `python3 src/run_tests.py` (all 33 files) and `scripts/check_privacy.py` (video/SRT/raw CSV/coordinates/photos in betaflight-dumps/) on every PR and push to `main`. The issue and PR templates are in `.github/`.
+1. (#1) Verification of `msp_bridge` on a real SpeedyBee F405 AIO on a bench without propellers (hardware needed). — **guide and checklist ready 06.11.2026**: `docs/betaflight/desk_test.md`, `bench --checklist`; waiting for the author's run.
+2. (#2) A dataset of clips with gestures for the `bench/` bench (shooting per the scenario above, labeling `*.labels.txt`, landmarks without video).
+3. (#3) Running `bench extract` / MediaPipe Hands+Pose on a lightweight onboard computer (Radxa ZERO 3W, Pi Zero 2 W): measure FPS — `research/companion_computer.md` does not have these numbers.
+4. (#4) Indoor position hold: optical flow + ToF (MTF-02P) with Betaflight 2026.6 — link it to the `profiles/fpv_f405.json` profile and the bridge.
+5. (#5) Verification of the gesture heuristics (`_is_flat_palm`, the sign of the palm normal for ROCKET, handedness) on real MediaPipe output. — **done on one clip 05.11.2026** (issue #5): the normal sign was inverted and is fixed, the handedness label is used as is; `_is_flat_palm` worked on the author's flat palm (r_flat = 1 in all sweep frames).
+6. (no issue) GitHub Actions: running the test suite on every PR. — **done 01.11.2026**: `.github/workflows/tests.yml` (Python 3.10 and 3.12, numpy only) runs `python3 src/run_tests.py` (all 33 files) and `scripts/check_privacy.py` (video/SRT/raw CSV/coordinates/photos in betaflight-dumps/) on every PR and push to `main`. The issue and PR templates are in `.github/`.
 Rules for contributors — `CONTRIBUTING.md` in the root (English).
 
