@@ -62,7 +62,9 @@ class VisionProcessor:
     (the sequence is paused, not reset); an executed hand command resets SineControl. A merely visible hand
     does not pause it: on real MediaPipe output (clip DJI_20261105095429_0001_D) hands hanging at the sides are
     detected with confidence > 0.9 in 92 % of frames, including the whole "sit down" sequence, so the old rule
-    "any confident hand pauses the pose" made the pose landing unreachable in flight.
+    "any confident hand pauses the pose" made the pose landing unreachable in flight. Confirmed by the author
+    (GESTURES_SPEC.md item 10, 06.11.2026): "sit down" is the long-range EMERGENCY signal for when the drone no longer
+    reads the hands, so a visible hand must not block it.
     Results mark what was verified: arm_raised_verified, height_verified, palm_down_verified.
 
     Entering command mode (COMMAND_MODE_ENTERED) carries ``'feedback': feedback_command()``: the node forwards it to
