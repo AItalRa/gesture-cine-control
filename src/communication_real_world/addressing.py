@@ -20,7 +20,7 @@ from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 class DeviceType:
     """Node classes. The values are part of the wire format — do not change."""
     BROADCAST = 0x00          # any node / address not set
-    MOBILE_NODE = 0x01        # the phone "brain" (Xiaomi 14 Pro): gestures, composition, LLM
+    MOBILE_NODE = 0x01        # the phone "brain" (Xiaomi 14T Pro): gestures, composition, LLM
     FLIGHT_CONTROLLER = 0x02  # flight controller of one's own quadcopter (SpeedyBee F405 / Betaflight)
     CAMERA_DRONE = 0x03       # closed camera platform (DJI Neo 2) — no control API
     SIMULATOR = 0x04          # Python simulator (simulator/)

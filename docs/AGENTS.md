@@ -8,13 +8,13 @@ Any model (including this one) is solely an execution tool. The ideas recorded i
 Talk to the author in Russian. Everything committed to the repository (code, comments, docs, commit messages, PRs, issues) is in English.
 
 ## MISSION
-Development of an "Embodied AI" architecture that combines an LLM with the DJI Neo 2 drone through a mobile node (Xiaomi 14 Pro). The goal is custom gesture control + cinematic auto-shooting (frame composition). Voice control is excluded from the project by the author's decision (01.11.2026): DJI already has it.
+Development of an "Embodied AI" architecture that combines an LLM with the DJI Neo 2 drone through a mobile node (Xiaomi 14T Pro). The goal is custom gesture control + cinematic auto-shooting (frame composition). Voice control is excluded from the project by the author's decision (01.11.2026): DJI already has it.
 
 ---
 
 ## HARDWARE STACK
 - **The Body:** DJI Neo 2 (Sensors: Camera, Gyroscope, IMU, LiDAR, IR-ToF, Omnidirectional Vision).
-- **The Brain (Mobile Node):** Xiaomi 14 Pro (16GB RAM, NPU). Local execution of SLM, OpenCV, MediaPipe.
+- **The Brain (Mobile Node):** Xiaomi 14T Pro (16GB RAM, NPU). Local execution of SLM, OpenCV, MediaPipe.
 - **The Developer Environment:** OpenCode (IDE/Agent/Simulation).
 
 ## SOFTWARE & MATH STACK

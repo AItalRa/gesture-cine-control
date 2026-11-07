@@ -1,6 +1,6 @@
 # Phase 1: Hardware-Interface & CV-Pipeline Design
 
-## 1. Computer Vision Pipeline (Edge-Side: Xiaomi 14 Pro)
+## 1. Computer Vision Pipeline (Edge-Side: Xiaomi 14T Pro)
 
 The objective is to transform raw RTSP/UDP video frames into semantic gesture commands with minimal latency (<50ms).
 
