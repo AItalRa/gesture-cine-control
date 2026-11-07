@@ -117,6 +117,8 @@ class SimConfig:
     msp_override_failsafe: bool = False
     rc_channel_count: int = 16                    # SBUS
     msp_rc_fresh_ms: Optional[int] = None         # None = 4.5/2025.12 (hold forever); 300 = 2026.6
+    ap_hover_throttle: Optional[int] = 1275       # default of 2025.12.1/2026.6.2 (pg/autopilot_multirotor.c);
+                                                  # None = a build without GPS Rescue (MSP_GPS_RESCUE → error)
     aux_lines: List[Sequence[int]] = field(default_factory=lambda: list(AUTHOR_AUX_LINES))
     active_box_ids: List[int] = field(default_factory=lambda: list(DEFAULT_ACTIVE_BOX_IDS))
     features: int = (1 << 3) | (1 << 7) | (1 << 18) | (1 << 22) | (1 << 28)  # RX_SERIAL GPS OSD AIRMODE ANTI_GRAVITY
@@ -398,6 +400,11 @@ class FlightControllerSim:
                                     g.ground_course_deg, g.pdop), True
         if cmd == M.MSP_RC:
             return M.encode_rc_channels(self.rc_data()[:cfg.rc_channel_count]), True
+        if cmd == M.MSP_GPS_RESCUE:
+            if cfg.ap_hover_throttle is None:
+                self.unknown_commands.append(cmd)
+                return b"", False
+            return M.encode_gps_rescue(cfg.ap_hover_throttle), True
         if cmd == M.MSP_SET_RAW_RC:
             count = len(payload) // 2
             if count > M.MAX_SUPPORTED_RC_CHANNEL_COUNT:

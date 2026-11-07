@@ -60,6 +60,7 @@ class TelemetrySnapshot:
     battery: Optional[M.BatteryState] = None
     gps: Optional[M.RawGps] = None
     rc: Optional[M.RcChannels] = None
+    hover_throttle_us: Optional[int] = None    # `ap_hover_throttle` from MSP_GPS_RESCUE (None: not answered)
     updated: Dict[int, float] = field(default_factory=dict)      # cmd → time of the last reply
 
     # --- derived ---
@@ -274,6 +275,8 @@ class MspBridge:
                 s.gps = M.decode_raw_gps(p)
             elif cmd == M.MSP_RC:
                 s.rc = M.decode_rc(p)
+            elif cmd == M.MSP_GPS_RESCUE:
+                s.hover_throttle_us = M.decode_gps_rescue_hover_throttle(p)
             elif cmd == M.MSP_SET_RAW_RC:
                 self.stats["rc_frames"] += 1          # acknowledgement (empty reply)
         except M.MspDecodeError as exc:
@@ -301,6 +304,11 @@ class MspBridge:
             self.request(M.MSP2_COMMON_SERIAL_CONFIG, version=MSP_V2_NATIVE)
         except (MspError, MspTimeout):
             self.events.append("handshake: MSP2_COMMON_SERIAL_CONFIG unavailable")
+        # ap_hover_throttle: the neutral-frame throttle when the profile says so (author's decision 07.11.2026)
+        try:
+            self.request(M.MSP_GPS_RESCUE)
+        except (MspError, MspTimeout):
+            self.events.append("handshake: MSP_GPS_RESCUE unavailable — ap_hover_throttle unknown (build without GPS Rescue?)")
         # BOXIDS paged (msp_box.c: 32 per page)
         ids: List[int] = []
         for page in range(8):
@@ -332,6 +340,10 @@ class MspBridge:
                 self._next_poll[cmd] = now + 1.0 / hz
                 sent.append(cmd)
         return sent
+
+    def override_config(self, **overrides) -> OverrideConfig:
+        """OverrideConfig from the profile, with the flight controller's ap_hover_throttle read at handshake."""
+        return OverrideConfig.from_profile(self.profile, hover_throttle_us=self.snapshot.hover_throttle_us, **overrides)
 
     def planned_command_rate_hz(self, override_rate_hz: Optional[float] = None) -> float:
         """MSP commands per second this bridge will send: the telemetry schedule plus MSP_SET_RAW_RC."""

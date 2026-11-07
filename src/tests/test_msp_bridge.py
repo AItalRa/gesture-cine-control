@@ -465,14 +465,20 @@ class TestChannelMapAndConfig(unittest.TestCase):
 
     def test_from_profile(self):
         fpv = load_profile("fpv_f405")
-        cfg = OverrideConfig.from_profile(fpv)
+        with self.assertRaises(OverrideConfigError):                    # mask 15 needs the FC's ap_hover_throttle
+            OverrideConfig.from_profile(fpv)
+        cfg = OverrideConfig.from_profile(fpv, hover_throttle_us=1275)
         self.assertEqual(cfg.mask, fpv.raw["msp"]["override_mask"])
-        self.assertEqual(cfg.mask, 11)
+        self.assertEqual(cfg.mask, 15)
+        self.assertEqual(cfg.failsafe_throttle_us, 1275)                # the neutral frame hovers (author 07.11.2026)
         self.assertEqual(cfg.arm_channel_indices, (7,))    # AUX4 → index 7 (channel 8)
+        self.assertIsNone(cfg.override_channel_index)                   # the switch comes from the FC's mode ranges
         self.assertEqual(cfg.rate_hz, 50)
         self.assertEqual((cfg.rx_min_usec, cfg.rx_max_usec), (885, 2115))
+        self.assertIsNone(OverrideConfig.from_profile(fpv, mask=11).failsafe_throttle_us)   # no throttle in the mask
+        self.assertEqual(OverrideConfig.from_profile(fpv, failsafe_throttle_us=1300).failsafe_throttle_us, 1300)
         with self.assertRaises(OverrideConfigError):
-            OverrideConfig.from_profile(fpv, mask=11 | (1 << 7))
+            OverrideConfig.from_profile(fpv, hover_throttle_us=1275, mask=15 | (1 << 7))
         self.assertTrue(fpv.supports("msp_bridge_implemented"))
         self.assertFalse(fpv.supports("msp_bridge_verified_on_hardware"))
 
@@ -797,6 +803,27 @@ class TestBridgeWithSimulator(unittest.TestCase):
         self.assertEqual(snap.variant, "BTFL")
         self.assertTrue(all(v == 0 for v in [bridge.stats["timeouts"], bridge.decoder.stats.checksum_errors]))
 
+    def test_hover_throttle_read_at_handshake(self):
+        payload = M.encode_gps_rescue(1310)
+        self.assertEqual(M.decode_gps_rescue_hover_throttle(payload), 1310)
+        with self.assertRaises(M.MspDecodeError):
+            M.decode_gps_rescue_hover_throttle(payload[:13])
+        clock, sim, bridge = make_rig(mask=15, profile=load_profile("fpv_f405"))
+        snap = bridge.handshake()
+        self.assertEqual(snap.hover_throttle_us, 1275)                  # 2025.12.1 default
+        cfg = bridge.override_config()
+        self.assertEqual((cfg.mask, cfg.failsafe_throttle_us), (15, 1275))
+        ov = bridge.attach_override(cfg)
+        ov.start(clock.t)
+        self.assertEqual(ov.next_frame(clock.t)[:4], [1500, 1500, 1275, 1500])   # neutral = sticks centred, hover
+        clock, sim, bridge = make_rig(mask=15, profile=load_profile("fpv_f405"))
+        sim.cfg.ap_hover_throttle = None                                # a build without GPS Rescue
+        snap = bridge.handshake()
+        self.assertIsNone(snap.hover_throttle_us)
+        self.assertTrue(any("MSP_GPS_RESCUE" in e for e in bridge.events))
+        with self.assertRaises(OverrideConfigError):
+            bridge.override_config()
+
     def test_api_146_board_handshake(self):
         clock, sim, bridge = make_rig(api=(1, 46), fc_version=(4, 5, 2), text=None)
         snap = bridge.handshake()
@@ -825,7 +852,9 @@ class TestProfileConsistency(unittest.TestCase):
             raw = json.load(fh)
         msp = raw["msp"]
         self.assertEqual(msp["channel_map"], "AETR1234")
-        self.assertEqual(msp["override_mask"], 11)
+        self.assertEqual(msp["override_mask"], 15)
+        self.assertEqual(msp["failsafe_throttle_source"], "fc_ap_hover_throttle")
+        self.assertIsNone(msp["msp_override_aux_channel"])
         self.assertEqual(msp["arm_aux_channel"], 4)                     # aux 0 0 3 … → AUX4
         self.assertEqual((msp["rx_min_usec"], msp["rx_max_usec"]), (885, 2115))
         self.assertGreaterEqual(msp["rate_hz"], 50)

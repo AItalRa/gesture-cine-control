@@ -6,16 +6,17 @@ telemetry and (with a flag) a readback of MSP_RC while sending a distinctive sti
     PYTHONPATH=. python3 -m msp_bridge.bench --sim                      # no hardware, simulator
     PYTHONPATH=. python3 -m msp_bridge.bench --port /dev/ttyUSB0        # real flight controller
     PYTHONPATH=. python3 -m msp_bridge.bench --port /dev/ttyUSB0 --stream 5   # + a 5 s pattern
-    PYTHONPATH=. python3 -m msp_bridge.bench --port /dev/ttyUSB0 --mask 15 --checklist --report desk_report.md
-    PYTHONPATH=. python3 -m msp_bridge.bench --sim --sim-firmware 2026.6 --mask 15 --checklist
+    PYTHONPATH=. python3 -m msp_bridge.bench --port /dev/ttyUSB0 --checklist --report desk_report.md
+    PYTHONPATH=. python3 -m msp_bridge.bench --sim --sim-firmware 2026.6 --checklist
 
 --checklist runs the step-by-step desk test of msp_bridge/checklist.py (link, firmware, configuration,
 telemetry, override on/off, dead sender, short frame, ARM refusal) and, with --report, writes a Markdown
 report without identifiers (no UID, signature, craft name, port serial suffix, date/time).
 Step-by-step instructions for a person: docs/betaflight/desk_test.md.
 
-Stick pattern: roll +0.2 (1600), pitch −0.2 (1400), yaw 0 (1500); throttle is not touched
-(profile mask 11). Arming from code is impossible: ArmGuard rejects the ARM channel.
+Stick pattern: roll +0.2 (1600), pitch −0.2 (1400), yaw 0 (1500); throttle stays at the neutral-frame value
+(profile mask 15: the flight controller's ap_hover_throttle, read over MSP; with mask 11 the pilot keeps it).
+Arming from code is impossible: ArmGuard rejects the ARM channel.
 Order of the check follows the Betaflight "MSP Companion Computer Control" guide:
   1) the MSP OVERRIDE switch is off → MSP_RC shows the transmitter values;
   2) on → the masked channels show our values, the rest show the transmitter's;
@@ -32,7 +33,7 @@ from communication_real_world.device_profile import load_profile
 from msp_bridge import messages as M
 from msp_bridge.bridge import LinkLost, MspBridge, MspError, MspTimeout
 from msp_bridge.checklist import ChecklistOptions, ConsoleOperator, DeskChecklist, SimOperator, redact_port
-from msp_bridge.control import OverrideConfig
+from msp_bridge.control import OverrideConfig, OverrideConfigError
 from msp_bridge.fc_sim import FlightControllerSim, SimConfig
 from msp_bridge.transport import LoopbackTransport, SerialTransport, TransportError
 
@@ -56,7 +57,8 @@ def main(argv=None, out=sys.stdout) -> int:
     ap.add_argument("--mask", type=int, default=None,
                     help="override mask (default from the profile); must equal msp_override_channels_mask on the FC")
     ap.add_argument("--failsafe-throttle", type=int, default=None,
-                    help="throttle of the neutral frame when throttle is in the mask (bench default: 1000)")
+                    help="throttle of the neutral frame when throttle is in the mask "
+                         "(default: the flight controller's ap_hover_throttle, read over MSP)")
     ap.add_argument("--checklist", action="store_true", help="run the step-by-step desk-test checklist")
     ap.add_argument("--report", help="with --checklist: write a Markdown report to this file")
     ap.add_argument("--wait", type=float, default=30.0, help="with --checklist: seconds to wait for each switch flip")
@@ -97,12 +99,7 @@ def main(argv=None, out=sys.stdout) -> int:
             sim.tick(0.005)
 
     overrides = {"mask": mask}
-    thr_masked = OverrideConfig.from_profile(profile, mask=0b1011).channel_map.index("throttle")
-    if mask & (1 << thr_masked):
-        overrides["failsafe_throttle_us"] = args.failsafe_throttle if args.failsafe_throttle is not None else 1000
-        print(f"Throttle is in the mask: neutral-frame throttle {overrides['failsafe_throttle_us']} µs "
-              "(bench value, propellers off; a real value is needed in the profile before flight)", file=out)
-    elif args.failsafe_throttle is not None:
+    if args.failsafe_throttle is not None:
         overrides["failsafe_throttle_us"] = args.failsafe_throttle
 
     if args.checklist:
@@ -128,7 +125,16 @@ def main(argv=None, out=sys.stdout) -> int:
             print(f"  mode {mr.box_name:<24} channel {mr.channel_index + 1:>2} (AUX{mr.aux_channel_index + 1}) "
                   f"{mr.start_us}–{mr.end_us}", file=out)
 
-    cfg = OverrideConfig.from_profile(profile, **overrides)
+    if snap.hover_throttle_us is not None:
+        print(f"Hover throttle (ap_hover_throttle): {snap.hover_throttle_us} µs", file=out)
+    try:
+        cfg = bridge.override_config(**overrides)
+    except OverrideConfigError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=out)
+        bridge.close()
+        return 5
+    if cfg.is_masked_name("throttle"):
+        print(f"Neutral-frame throttle (if the command source stops): {cfg.failsafe_throttle_us} µs", file=out)
     problems = bridge.verify_override_setup(cfg)
     print(f"Bridge mask {cfg.mask} = {cfg.masked_names}, {cfg.rate_hz:g} Hz, {cfg.channel_count} channels", file=out)
     print("IMPORTANT: the flight controller's msp_override_channels_mask cannot be read over MSP — verify in the CLI: get msp_override_channels_mask", file=out)
@@ -198,7 +204,8 @@ def main(argv=None, out=sys.stdout) -> int:
 
 
 def _run_checklist(args, bridge, profile, overrides, sim, out) -> int:
-    cfg = OverrideConfig.from_profile(profile, **overrides)
+    def cfg(snapshot):
+        return OverrideConfig.from_profile(profile, hover_throttle_us=snapshot.hover_throttle_us, **overrides)
     options = ChecklistOptions(wait_s=args.wait, telemetry_s=max(args.telemetry, 1.0),
                                short_frame=not args.no_short_frame,
                                port_label="simulator" if sim is not None else redact_port(args.port))

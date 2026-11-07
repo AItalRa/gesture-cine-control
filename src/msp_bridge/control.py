@@ -184,11 +184,14 @@ class OverrideConfig:
             raise OverrideConfigError("source_timeout_s must be > 0")
 
     @classmethod
-    def from_profile(cls, profile, **overrides) -> "OverrideConfig":
+    def from_profile(cls, profile, hover_throttle_us: Optional[int] = None, **overrides) -> "OverrideConfig":
         """
         From profiles/*.json (DeviceProfile.raw['msp']): channel_map, override_mask, channel_count,
         rate_hz, rx_min_usec, rx_max_usec, failsafe_throttle_us, arm_aux_channel (1 = AUX1),
         msp_override_aux_channel. Explicit overrides take precedence.
+        failsafe_throttle_source = "fc_ap_hover_throttle" (the author's decision of 07.11.2026): the throttle of
+        the neutral frame is the flight controller's own hover throttle, `ap_hover_throttle`, read over MSP
+        (MspBridge.handshake → snapshot.hover_throttle_us) and passed here as hover_throttle_us.
         """
         raw = getattr(profile, "raw", profile) or {}
         msp = raw.get("msp", {}) if isinstance(raw, dict) else {}
@@ -202,6 +205,13 @@ class OverrideConfig:
                 kwargs[key] = int(msp[key])
         if msp.get("rate_hz") is not None:
             kwargs["rate_hz"] = float(msp["rate_hz"])
+        if msp.get("failsafe_throttle_source") == "fc_ap_hover_throttle" and kwargs.get("failsafe_throttle_us") is None:
+            if hover_throttle_us is not None:
+                kwargs["failsafe_throttle_us"] = int(hover_throttle_us)
+            elif "failsafe_throttle_us" not in overrides and _mask_has_throttle(overrides.get("mask", kwargs.get("mask")), cm):
+                raise OverrideConfigError(
+                    "the profile takes the neutral-frame throttle from the flight controller's ap_hover_throttle, "
+                    "but it is unknown: run the handshake first (MSP_GPS_RESCUE) or give failsafe_throttle_us")
         arm_idx: List[int] = []
         if msp.get("arm_aux_channel") is not None:
             arm_idx.append(NON_AUX_CHANNEL_COUNT + int(msp["arm_aux_channel"]) - 1)
@@ -210,6 +220,10 @@ class OverrideConfig:
             kwargs["override_channel_index"] = NON_AUX_CHANNEL_COUNT + int(msp["msp_override_aux_channel"]) - 1
         kwargs.update(overrides)
         return cls(**kwargs)
+
+
+def _mask_has_throttle(mask: Optional[int], cm: ChannelMap) -> bool:
+    return mask is not None and bool(int(mask) & (1 << cm.index("throttle")))
 
 
 # ----------------------------------------------------------------------------- ARM protection

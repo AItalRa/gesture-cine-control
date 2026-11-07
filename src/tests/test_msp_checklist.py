@@ -21,6 +21,7 @@ from msp_bridge.checklist import (CHECKLIST_SCHEDULE_HZ, FAIL, OVERRIDE_ON, PASS
 from msp_bridge.control import OverrideConfig
 from msp_bridge.fc_sim import FlightControllerSim, SimConfig
 from msp_bridge.transport import LoopbackTransport
+from communication_real_world.device_profile import load_profile
 
 
 class FakeClock:
@@ -35,7 +36,7 @@ class FakeClock:
 
 
 def make_checklist(firmware="2025.12", fc_mask=15, bridge_mask=15, override_aux=6, operator_kw=None,
-                   options=None, sim_setup=None):
+                   options=None, sim_setup=None, from_profile=False):
     clock = FakeClock()
     host, fc = LoopbackTransport.pair()
     sim = FlightControllerSim(fc, SimConfig.for_firmware(firmware))
@@ -59,6 +60,10 @@ def make_checklist(firmware="2025.12", fc_mask=15, bridge_mask=15, override_aux=
     if bridge_mask & 0b0100:
         kwargs["failsafe_throttle_us"] = 1000
     cfg = OverrideConfig(arm_channel_indices=(7,), **kwargs)
+    if from_profile:                       # as bench does: the profile + ap_hover_throttle read at handshake
+        profile = load_profile("fpv_f405")
+        cfg = lambda snap: OverrideConfig.from_profile(profile, hover_throttle_us=snap.hover_throttle_us,
+                                                       mask=bridge_mask)
     out = io.StringIO()
     op = SimOperator(sim, **(operator_kw or {}))
     opts = options or ChecklistOptions(wait_s=3.0, telemetry_s=1.0)
@@ -140,6 +145,27 @@ class TestChecklist2026(unittest.TestCase):
         self.assertEqual(sim.raw_sample(0), 1500)                        # > 300 ms → back to the receiver
         with self.assertRaises(ValueError):
             SimConfig.for_firmware("2024.1")
+
+
+class TestChecklistHoverThrottle(unittest.TestCase):
+    def test_profile_takes_the_fc_hover_throttle(self):
+        def hover(sim):
+            sim.cfg.ap_hover_throttle = 1320
+        chk, sim, out, _ = make_checklist(from_profile=True, sim_setup=hover)
+        chk.run()
+        self.assertEqual(chk.overall, WARN, out.getvalue())
+        self.assertEqual(chk.cfg.failsafe_throttle_us, 1320)
+        self.assertEqual(chk.facts["hover_throttle"], "1320 µs (ap_hover_throttle)")
+        self.assertIn("neutral-frame throttle (sent if the command source stops): 1320 µs", out.getvalue())
+
+    def test_no_gps_rescue_build_stops_before_streaming(self):
+        def no_rescue(sim):
+            sim.cfg.ap_hover_throttle = None
+        chk, sim, out, _ = make_checklist(from_profile=True, sim_setup=no_rescue)
+        chk.run()
+        self.assertEqual(statuses(chk)["config"], FAIL)
+        self.assertIn("ap_hover_throttle", out.getvalue())
+        self.assertEqual(sim.msp_frames_received, 0)
 
 
 class TestChecklistFaults(unittest.TestCase):
@@ -237,7 +263,7 @@ class TestBenchCli(unittest.TestCase):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "desk_report.md")
-            rc = bench.main(["--sim", "--sim-firmware", "2026.6", "--mask", "15", "--checklist", "--wait", "3",
+            rc = bench.main(["--sim", "--sim-firmware", "2026.6", "--checklist", "--wait", "3",
                              "--telemetry", "1", "--no-short-frame", "--report", path], out=out)
             with open(path, encoding="utf-8") as fh:
                 rep = fh.read()
@@ -245,6 +271,8 @@ class TestBenchCli(unittest.TestCase):
         self.assertEqual(rc, 0, text)
         self.assertIn("OVERALL: PASS", text)
         self.assertIn("| port | simulator |", rep)
+        self.assertIn("| hover throttle | 1275 µs (ap_hover_throttle) |", rep)
+        self.assertIn("| bridge mask | 15 (channels 1, 2, 3, 4) |", rep)
         self.assertNotIn("Master 3X", rep)
 
 
