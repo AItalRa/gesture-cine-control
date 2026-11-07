@@ -120,6 +120,98 @@
             </RadioGroup>
         </LinearLayout>
 
+        <!-- Crop to the video area (can be changed while running) -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="6dp"
+            android:text="@string/crop_title"
+            android:textColor="#FFB0B0B0" />
+
+        <RadioGroup
+            android:id="@+id/crop_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/crop_off"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/crop_off"
+                android:textColor="#FFFFFFFF" />
+
+            <RadioButton
+                android:id="@+id/crop_manual"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/crop_manual"
+                android:textColor="#FFFFFFFF" />
+
+            <RadioButton
+                android:id="@+id/crop_auto"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/crop_auto"
+                android:textColor="#FFFFFFFF" />
+        </RadioGroup>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/crop_l"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/crop_l"
+                android:importantForAutofill="no"
+                android:inputType="numberDecimal"
+                android:textColor="#FFFFFFFF"
+                android:textColorHint="#FF888888" />
+
+            <EditText
+                android:id="@+id/crop_t"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/crop_t"
+                android:importantForAutofill="no"
+                android:inputType="numberDecimal"
+                android:textColor="#FFFFFFFF"
+                android:textColorHint="#FF888888" />
+
+            <EditText
+                android:id="@+id/crop_r"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/crop_r"
+                android:importantForAutofill="no"
+                android:inputType="numberDecimal"
+                android:textColor="#FFFFFFFF"
+                android:textColorHint="#FF888888" />
+
+            <EditText
+                android:id="@+id/crop_b"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/crop_b"
+                android:importantForAutofill="no"
+                android:inputType="numberDecimal"
+                android:textColor="#FFFFFFFF"
+                android:textColorHint="#FF888888" />
+
+            <Button
+                android:id="@+id/crop_apply"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/crop_apply" />
+        </LinearLayout>
+
         <CheckBox
             android:id="@+id/badge"
             android:layout_width="wrap_content"

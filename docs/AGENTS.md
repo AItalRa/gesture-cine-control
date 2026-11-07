@@ -164,7 +164,8 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - **What it is:** a Kotlin app that captures the phone's OWN screen (DJI Fly showing the live view shared by Goggles 3) with MediaProjection, or the phone camera, runs MediaPipe HandLandmarker + PoseLandmarker on the phone and sends the landmarks over UDP to `python3 -m bench.receive` on the laptop, which runs the unchanged `vision_engine` and answers with the FSM state and "DRONE WOULD RECEIVE". Measures capture/processing fps, inference time, round trip; has a stopwatch screen for the glass-to-glass method of #8; detects black frames (FLAG_SECURE) and reports them without bypassing.
 - **Rules:** no DJI code, no interaction with DJI Fly beyond what is on the screen, no commands to a drone. Wire protocol `gcc.link/1` is documented in `src/bench/receive.py`; constants shared with Python (model pins, link version) are checked by `tests/test_phone_receiver.py`.
 - **Build:** `cd android && ./gradlew :app:assembleDebug` (needs Google Maven); CI artifact from `.github/workflows/android.yml`. Install steps for a non-developer: `android/README.md`.
-- **Status:** builds, JVM unit tests and lint pass; NOT verified on a phone, with DJI Fly or with Goggles 3 (see MEMORY.md, session 06.11.2026).
+- **Crop to the video area (07.11.2026):** off / manual (percent per edge) / auto (uniform dark bars, about once a second); applied on the phone before MediaPipe, changeable while running; the header carries the cropped size, `extract.crop` and `captured_width/height`; `bench.receive` logs a geometry change and starts a new `--record` file. Preview = last full DJI Fly frame with the crop box (frozen while the app itself is in front).
+- **Status:** builds, JVM unit tests and lint pass; NOT verified on a phone, with DJI Fly or with Goggles 3 (see MEMORY.md, sessions 06–07.11.2026).
 
 ## VISUALIZER (`visualizer/`) — simulator web visualizer
 - **What it is:** a three.js page (0.187.0, MIT, installed from npm) draws the drone, the trajectory flown, the plan of the active move, the human target, the camera field of view and the composition grid (thirds + golden ratio), plus an inset "drone camera view" with the same grid and a target marker. The state is streamed by a Python server over WebSocket.
@@ -277,18 +278,6 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 1. **Edge Layer (Drone):** DJI Neo 2 — closed firmware, control only through the DJI SDK.
 2. **Vision-Language Layer (Phone):** MediaPipe (gestures) + framing + a local LLM.
 3. **Reasoning Layer (LLM/OpenCode):** Goal-setting, strategy, debugging.
-
----
-
-## Skills
-Use the skill tool to load a skill when a task matches its description.
-<available_skills>
-  <skill>
-    <name>customize-opencode</name>
-    <description>Use ONLY when the user is editing or creating opencode's own configuration: opencode.json, opencode.jsonc, files under .opencode/, or files under ~/.config/opencode/. Also use when creating or fixing opencode agents, subagents, skills, plugins, MCP servers, or permission rules. Do not use for the user's own application code, or for any project that is not configuring opencode itself.</description>
-    <location>file:///Users/aital_ra/%3Cbuilt-in%3E</location>
-  </skill>
-</available_skills>
 
 ---
 

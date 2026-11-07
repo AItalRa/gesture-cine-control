@@ -42,6 +42,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var stats: TextView
     private lateinit var modelStatus: TextView
     private lateinit var preview: LandmarkPreview
+    private lateinit var cropMode: RadioGroup
+    private lateinit var cropFields: List<EditText>
 
     private var camera: CameraCapture? = null
     private var cameraPipeline: FramePipeline? = null
@@ -87,6 +89,8 @@ class MainActivity : ComponentActivity() {
         stats = findViewById(R.id.stats)
         modelStatus = findViewById(R.id.model_status)
         preview = findViewById(R.id.preview)
+        cropMode = findViewById(R.id.crop_mode)
+        cropFields = listOf(R.id.crop_l, R.id.crop_t, R.id.crop_r, R.id.crop_b).map { findViewById<EditText>(it) }
 
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         host.setText(prefs.getString("host", ""))
@@ -101,6 +105,19 @@ class MainActivity : ComponentActivity() {
         poseModel.check(if (prefs.getString("pose", "lite") == "full") R.id.pose_full else R.id.pose_lite)
         maxSide.check(if (prefs.getInt("max_side", 960) == 640) R.id.size_640 else R.id.size_960)
         badge.isChecked = prefs.getBoolean("badge", false)
+        cropMode.check(
+            when (prefs.getString("crop_mode", "off")) {
+                "manual" -> R.id.crop_manual
+                "auto" -> R.id.crop_auto
+                else -> R.id.crop_off
+            },
+        )
+        listOf("crop_l", "crop_t", "crop_r", "crop_b").forEachIndexed { i, k ->
+            val v = prefs.getFloat(k, 0f)
+            cropFields[i].setText(if (v == 0f) "" else String.format(Locale.US, "%.1f", v))
+        }
+        cropMode.setOnCheckedChangeListener { _, _ -> applyCrop() }
+        findViewById<Button>(R.id.crop_apply).setOnClickListener { applyCrop() }
 
         models.setOnClickListener { downloadModels() }
         startStop.setOnClickListener { if (isRunning()) stopAll() else startSelected() }
@@ -123,11 +140,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        PipelineHub.appVisible = true
         PipelineHub.addListener(listener)
         setRunningUi(isRunning())
     }
 
     override fun onStop() {
+        PipelineHub.appVisible = false
         PipelineHub.removeListener(listener)
         // the camera mode only runs while this screen is visible; the screen capture keeps running in its service
         if (camera != null) stopCamera()
@@ -140,6 +159,34 @@ class MainActivity : ComponentActivity() {
         R.id.source_front -> "camera-front"
         R.id.source_back -> "camera-back"
         else -> "screen"
+    }
+
+    private fun readCrop(): CropSettings {
+        val mode = when (cropMode.checkedRadioButtonId) {
+            R.id.crop_manual -> "manual"
+            R.id.crop_auto -> "auto"
+            else -> "off"
+        }
+        val p = cropFields.map { it.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0 }
+        return CropSettings(mode, CropFractions.fromPercent(p[0], p[1], p[2], p[3]))
+    }
+
+    private fun saveCrop(c: CropSettings) {
+        val m = c.manual
+        getSharedPreferences("settings", MODE_PRIVATE).edit()
+            .putString("crop_mode", c.mode)
+            .putFloat("crop_l", (m.left * 100).toFloat()).putFloat("crop_t", (m.top * 100).toFloat())
+            .putFloat("crop_r", (m.right * 100).toFloat()).putFloat("crop_b", (m.bottom * 100).toFloat())
+            .apply()
+    }
+
+    /** Takes effect immediately, also while capturing; the box is shown on the frozen preview right away. */
+    private fun applyCrop() {
+        val c = readCrop()
+        saveCrop(c)
+        PipelineHub.pipeline?.setCrop(c)
+        if (c.mode == "manual") preview.showCrop(c.manual)
+        else if (c.mode == "off") preview.showCrop(CropFractions.NONE)
     }
 
     private fun readConfig(): PipelineConfig? {
@@ -157,6 +204,7 @@ class MainActivity : ComponentActivity() {
             host = h, port = p, source = selectedSource(),
             poseVariant = if (poseModel.checkedRadioButtonId == R.id.pose_full) "full" else "lite",
             maxSide = if (maxSide.checkedRadioButtonId == R.id.size_640) 640 else 960,
+            crop = readCrop().also { saveCrop(it) },
         )
         getSharedPreferences("settings", MODE_PRIVATE).edit()
             .putString("host", cfg.host).putInt("port", cfg.port).putString("source", cfg.source)
@@ -259,7 +307,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun render(s: Snapshot) {
-        preview.set(s.preview, s.landmarks, s.frameWidth, s.frameHeight)
+        preview.set(s)
         fun f(v: Double?, unit: String, d: Int) = FramePipeline.fmt(v, unit, d)
         val warn = when {
             s.black -> "Captured frames are black (mean brightness ${"%.1f".format(Locale.US, s.luma)} of 255). " +
@@ -298,8 +346,12 @@ class MainActivity : ComponentActivity() {
             append("  p90 ").append(f(s.rttP90Ms, " ms", 0))
             append("  network ").append(f(s.netMedianMs, " ms", 0)).append('\n')
             append("capture -> laptop answer median ").append(f(s.e2eMedianMs, " ms", 0)).append('\n')
-            append("frame ").append(s.frameWidth).append('x').append(s.frameHeight)
-            append("   sent ").append(s.sent).append("   answers ").append(s.replies)
+            append("captured ").append(s.fullWidth).append('x').append(s.fullHeight)
+            append(" -> MediaPipe ").append(s.frameWidth).append('x').append(s.frameHeight)
+            append("   crop ").append(s.cropMode)
+            if (!s.crop.isNone) append(": ").append(s.crop.describe())
+            append('\n')
+            append("sent ").append(s.sent).append("   answers ").append(s.replies)
             append("   laptop drops ").append(s.laptopDrops)
         }
         if (!s.running && camera == null && !ScreenCaptureService.running) setRunningUi(false)

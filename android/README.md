@@ -95,7 +95,20 @@ It prints the laptop address to type into the phone, for example
      goggles.
 4. **Pose lite** is faster, **Pose full** is the bench default and more accurate. **640/960 px** is the longer side of
    the frame MediaPipe sees: smaller is faster, but a far-away person gets fewer pixels.
-5. **Status badge over other apps** (optional) shows the FSM state and the last gesture on top of DJI Fly. It needs
+5. **Crop to the video area.** The capture contains the whole screen, with the DJI Fly interface and, when
+   the video's aspect differs from the screen's, black bars. MediaPipe gets only the part inside the crop, so the
+   coordinates sent to the laptop refer to the video area, not to the whole screen.
+   - **No crop**: the whole screen, as before.
+   - **Manual**: type the percent to remove from each edge (L, T, R, B; up to 45 % each), press **Apply**.
+   - **Auto: trim black bars**: about once a second the app looks for uniform dark bars at the edges and removes
+     them. It does not remove interface elements drawn over the video, so use Manual for those.
+
+   The crop can be changed while capturing. The preview shows the last frame of DJI Fly with a yellow box: what is
+   outside the box is shaded and not seen by MediaPipe. While this app is in front the preview stays frozen on
+   the last DJI Fly frame (a capture of this app's own screen would be useless), so switch to the app, adjust the
+   numbers against that frame, press Apply, and switch back. The laptop prints `header changed … crop …` and,
+   with `--record`, starts a new file, because the coordinates now refer to a different image.
+6. **Status badge over other apps** (optional) shows the FSM state and the last gesture on top of DJI Fly. It needs
    the "Display over other apps" permission, which the app opens for you. The badge cannot be touched. Like
    everything on the screen, it is also in the captured frames, as a small corner area.
 
@@ -140,9 +153,9 @@ glass-to-glass + "capture → laptop answer" + the gesture's own hold time.
   reach the laptop at the same time. Options to try: the USB-C cable for goggles → phone, keeping the phone's Wi-Fi
   for the laptop; or the laptop joining the same network. The app needs only UDP between phone and laptop, on port
   5005 by default.
-- **Coordinates are relative to the captured screen,** including the DJI Fly interface and any black bars, not to
-  the camera frame. The person looks smaller than in the drone's own video, so size-based thresholds see smaller
-  hands. Cropping to the video area is not implemented yet.
+- **Coordinates are relative to the crop** (section 4), or to the whole screen with "No crop". Even with a good
+  crop the live view on the phone is a downscaled copy of the camera picture: the person has fewer pixels than in
+  the drone's own recording. The auto crop only finds uniform dark bars; it is not verified with DJI Fly.
 - **Frame rate.** The gesture windows are counted in frames for about 30 fps. At a lower phone frame rate they last
   longer in seconds. The laptop prints a warning, as the bench does.
 - **Hand side.** The phone sends MediaPipe's raw "Left"/"Right" label. The laptop decides the person's side from the
@@ -154,8 +167,9 @@ glass-to-glass + "capture → laptop answer" + the gesture's own hold time.
 
 ## 7. What was checked and what was not
 
-- Built from a clean checkout with `./gradlew :app:testDebugUnitTest :app:assembleDebug`: compiles, 16 JVM unit
-  tests pass (protocol JSON, black-frame detector, frame-rate and latency statistics, model verification).
+- Built from a clean checkout with `./gradlew :app:testDebugUnitTest :app:assembleDebug`: compiles, 25 JVM unit
+  tests pass (protocol JSON, black-frame detector, crop and bar detection, frame-rate and latency statistics,
+  model verification).
   Android Lint finds no errors.
 - The JSON written by the app's serializer is fed to the Python receiver in `src/tests/test_phone_receiver.py`, and
   a real reply from the receiver is parsed in the Kotlin tests.
@@ -163,7 +177,7 @@ glass-to-glass + "capture → laptop answer" + the gesture's own hold time.
   `data/bench/DJI_20261105095429_0001_D`. It gives the same command sequence as running `GestureDemo` on the file
   directly.
 - **Not checked on a real phone:** screen capture, the camera mode, MediaPipe on the device, the measurements, the
-  badge, the stopwatch. Nor with DJI Fly or Goggles 3. These are for the author to try. See `docs/MEMORY.md`.
+  badge, the stopwatch, the crop. Nor with DJI Fly or Goggles 3. These are for the author to try. See `docs/MEMORY.md`.
 
 ## Wire protocol
 
@@ -182,5 +196,6 @@ description is in the docstring of `src/bench/receive.py`.
   - `ModelStore.kt`: download and SHA-256 check.
   - `LinkProtocol.kt`, `UdpLink.kt`: protocol and socket.
   - `Measurements.kt`: fps, quantiles, black-frame detector.
+  - `Crop.kt`: crop fractions and the dark-bar detector for the auto crop.
   - `LandmarkPreview.kt`, `FloatingBadge.kt`, `StopwatchActivity.kt`: display.
 - `app/src/test/`: JVM unit tests.
