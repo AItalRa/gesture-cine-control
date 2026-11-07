@@ -1,0 +1,205 @@
+{
+ "_comment": "Reference CRSF frames. Shared by src/tests/test_crsf.py and the Kotlin tests in android/ (a copy in android/app/src/test/resources/crsf_test_vectors.json is checked to be identical). Sources are given per vector; do not edit by hand without a source.",
+ "command_frames": [
+  {
+   "name": "rc_over_wifi_enable",
+   "hex": "C80732EE1313016606",
+   "dest": 238,
+   "origin": 19,
+   "command_id": 19,
+   "command_payload_hex": "01",
+   "frame_crc": 6,
+   "command_crc": 102,
+   "source": "TBS CRSF spec crsf.md, 0x32.0x13 RC Over WiFi, example 1 (github.com/tbs-fpv/tbs-crsf-spec, a73f7dc)"
+  },
+  {
+   "name": "rc_over_wifi_disable",
+   "hex": "C80732EE131302128E",
+   "dest": 238,
+   "origin": 19,
+   "command_id": 19,
+   "command_payload_hex": "02",
+   "frame_crc": 142,
+   "command_crc": 18,
+   "source": "TBS CRSF spec crsf.md, 0x32.0x13 RC Over WiFi, example 2"
+  },
+  {
+   "name": "baud_negotiation_2M",
+   "hex": "C80C32C8EC0A7001001E84802272",
+   "dest": 200,
+   "origin": 236,
+   "command_id": 10,
+   "command_payload_hex": "7001001E8480",
+   "frame_crc": 114,
+   "command_crc": 34,
+   "source": "Betaflight src/test/unit/rx_crsf_unittest.cc buadrateNegotiationFrame (master dda87bf)"
+  }
+ ],
+ "rc_frames": [
+  {
+   "name": "betaflight_captured_1",
+   "hex": "001816BD089FF4AEF7BDEF7DEFFBADFD452B5A0100000000006C",
+   "ticks_first4": [
+    189,
+    993,
+    978,
+    983
+   ],
+   "betaflight_us_first4_truncated": [
+    999,
+    1501,
+    1492,
+    1495
+   ],
+   "source": "Betaflight rx_crsf_unittest.cc capturedData frame 1, TestCapturedData"
+  },
+  {
+   "name": "betaflight_captured_2",
+   "hex": "001816BD089FF4AAF7BDEF7DEFFBADFD452B5A01000000000094",
+   "ticks_first4": [
+    189,
+    993,
+    978,
+    981
+   ],
+   "source": "Betaflight rx_crsf_unittest.cc capturedData frame 2"
+  }
+ ],
+ "rc_payloads": [
+  {
+   "name": "betaflight_bit_layout",
+   "payload_hex": "FFFF0000580100F00160E20000000000000000000000",
+   "ticks": [
+    2047,
+    31,
+    0,
+    172,
+    0,
+    992,
+    0,
+    1811,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "source": "Betaflight rx_crsf_unittest.cc TestCrsfFrameStatusUnpacking"
+  }
+ ],
+ "link_statistics": [
+  {
+   "name": "derived_example",
+   "hex": "C80C141E0064090007032862FB71",
+   "fields": {
+    "up_rssi_ant1": 30,
+    "up_rssi_ant2": 0,
+    "up_link_quality": 100,
+    "up_snr": 9,
+    "active_antenna": 0,
+    "rf_profile": 7,
+    "up_rf_power": 3,
+    "down_rssi": 40,
+    "down_link_quality": 98,
+    "down_snr": -5
+   },
+   "source": "DERIVED by src/crsf/protocol.py from the 0x14 field layout of the TBS spec (no captured frame in the spec); checked against an independent bitwise CRC in the tests"
+  }
+ ],
+ "us_frames": [
+  {
+   "name": "derived_center_low_aux",
+   "channels_us": [
+    1500,
+    1500,
+    1000,
+    1500,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000
+   ],
+   "hex": "C81816E0031F30C0070C60000318C000063080010C6000031828",
+   "source": "DERIVED: spec US_TO_TICKS rounded (1500 \u00b5s \u2192 992, 1000 \u00b5s \u2192 192), sync 0xC8"
+  }
+ ],
+ "sbus_frames": [
+  {
+   "name": "derived_sticks",
+   "ticks": [
+    173,
+    992,
+    1811,
+    1100,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992
+   ],
+   "hex": "0FAD00DFC499083EF0810F7CE0031FF8C0073EF0810F7C0000",
+   "edgetx_trainer_values_first4": [
+    -511,
+    0,
+    511,
+    67
+   ],
+   "source": "DERIVED: EdgeTX radio/src/sbus.cpp layout (0x0F, 22 channel bytes, flags, 0x00) and value formula (v - 0x3E0) * 5 / 8"
+  },
+  {
+   "name": "derived_release_failsafe",
+   "ticks": [
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992,
+    992
+   ],
+   "hex": "0FE0031FF8C0073EF0810F7CE0031FF8C0073EF0810F7C0800",
+   "flags": 8,
+   "source": "DERIVED: failsafe flag bit 3, which EdgeTX ignores (sbus.cpp)"
+  }
+ ],
+ "backpack_set_ptr": [
+  {
+   "name": "derived_sticks",
+   "ticks": [
+    173,
+    992,
+    1811,
+    1100
+   ],
+   "hex": "24583C0083030800AD00E00313074C042B",
+   "source": "DERIVED: MSPv2 request '$X<' function 0x0383 (ExpressLRS/Backpack lib/MSP/msptypes.h), u16 little-endian CRSF values (module_base.cpp), CRC by msp_bridge.codec"
+  }
+ ]
+}

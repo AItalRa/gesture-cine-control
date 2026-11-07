@@ -28,7 +28,7 @@ This code cannot control a Neo 2: the DJI Mobile SDK V5 does not support the Neo
 
 The same features on an ordinary FPV drone that anyone can build: a small ducted quad (cinewhoop) on Betaflight, filming with a DJI O4 Air Unit Pro. Gestures are recognized in one of two ways, and both are being developed:
 
-- **Path A: one camera, recognition on the ground.** The O4 Pro camera films, the DJI Goggles 3 share the live view to a phone through the DJI Fly app (an official feature, over Wi-Fi or a USB-C cable), the phone recognizes the gestures, and commands go to the flight controller over the ELRS radio link. Nothing extra on board, about 171 g with a 3S battery (estimate). Not yet measured: the delay from a gesture to the frame on the phone, and how to get frames from DJI Fly for recognition in a legitimate way.
+- **Path A: one camera, recognition on the ground.** The O4 Pro camera films, the DJI Goggles 3 share the live view to a phone through the DJI Fly app (an official feature, over Wi-Fi or a USB-C cable), the phone recognizes the gestures, and commands go to the flight controller over the ELRS radio link. Nothing extra on board, about 171 g with a 3S battery (estimate). The command link keeps the pilot in charge: the phone's sticks enter the pilot's EdgeTX radio as a trainer input that the pilot hands over with a switch and takes back by releasing it, while ARM stays on the radio ([`docs/research/phone_to_drone_link.md`](docs/research/phone_to_drone_link.md)). Not yet measured: the delay from a gesture to the frame on the phone, and how to get frames from DJI Fly for recognition in a legitimate way.
 - **Path B: onboard computer with its own small camera.** A board such as the Radxa ZERO 3W with a 4 g camera recognizes gestures on the drone and controls the flight controller over MSP, while the O4 Pro films. About 193 g with a 3S battery (estimate). It works without goggles or a phone and lets the drone keep the person in frame by itself.
 
 A small camera soldered to the flight controller would not work: an AIO flight controller is a microcontroller that cannot run gesture recognition, and its camera pads only pass analog video through. The O4 Pro does not offer its live video to an onboard computer, so path B needs its own camera. The hardware choice for path B stays open: if a lighter board that combines a flight controller and a neural accelerator appears for Betaflight, the project can move to it.
@@ -42,9 +42,9 @@ The end result of this track:
 
 | Deliverable | Where it stands |
 |---|---|
-| Phone app | Application logic exists in Python (`src/mobile_app/`: state machine, landing confirmation, UDP client). There is no phone interface yet. The webcam demo below is the way to try the gestures today. |
+| Phone app | Path A prototype in `android/`: screen capture of DJI Fly or the phone camera, MediaPipe on the phone, landmarks to the laptop (`src/bench/receive.py`), plus a Kotlin CRSF codec. Builds and passes unit tests; not tried on a phone with DJI Fly. Application logic also exists in Python (`src/mobile_app/`). |
 | Hardware list | Study done: [`docs/research/companion_computer.md`](docs/research/companion_computer.md) (path A — configuration C, path B — configuration A). Not yet built or flown. |
-| Recognition software | Gesture engine and MSP bridge written and tested in simulation. Not yet run on a phone with the Goggles 3 live view (path A) or on an onboard computer (path B). |
+| Recognition software | Gesture engine, MSP bridge (path B) and the ELRS/CRSF command link (path A, `src/crsf/`) written and tested in simulation. Not yet run on a phone with the Goggles 3 live view (path A) or on an onboard computer (path B). |
 | Betaflight setup | The bridge uses the MSP OVERRIDE mode; the reference flight controller dumps are in `betaflight-dumps/`. Step-by-step desk test: [`docs/betaflight/desk_test.md`](docs/betaflight/desk_test.md). Not yet checked on a board. |
 
 ## Gestures
@@ -69,6 +69,7 @@ Each item is implemented in `src/` and has unit tests that run without a camera,
 - **Landing with confirmation.** The land signal never lands the drone by itself. The pose has to be held for 3 s, the person can cancel by dropping the left fist, and the request times out. 45 tests.
 - **Framing and composition.** Golden-ratio placement at 38.2 % / 61.8 % of the frame, one heading convention shared by the simulator and the visualizer, two portrait shots (face and shoulders, waist up), a guard that keeps a hand from covering the face, and motion limits derived from anonymized DJI Neo 2 telemetry. The default minimum distance to a person is 1.2 m; a portrait may go down to 0.5 m when the planner is told so. 38 + 33 + 12 tests.
 - **MSP bridge to Betaflight.** A pure-stdlib codec for MSP v1 and v2, the Betaflight message table, telemetry in SI units, and RC override at 50 Hz through the MSP OVERRIDE mode. The code cannot arm the drone by design: the ARM channel is read from the flight controller and refused. A flight-controller simulator (Betaflight 2025.12 and 2026.6 behaviour) and a bench CLI with a desk-test checklist are included. 61 tests. Checked against Betaflight source code (2025.12.1 and 2026.6.2), not against a board.
+- **ELRS command link for path A.** `src/crsf/`: a pure-Python CRSF codec (CRC8, RC channels, link statistics, flight mode; reference frames from the TBS specification and Betaflight's unit tests), the same safety scheme as the MSP bridge (never arms, tilt and yaw-rate limits converted through the author's Betaflight rates, a watchdog, sticks move only while the flight controller reports ANGLE mode), gesture commands turned into stick programs, and the encoders for the EdgeTX trainer input (SBUS on an AUX port, or the ELRS Backpack trainer message). The codec has a Kotlin twin in `android/` with the same test vectors. 56 + 13 tests. Not run on a radio, module, receiver or flight controller.
 - **Test bench on real video.** `src/bench/` extracts hand and pose landmarks from a video with MediaPipe Tasks, replays them through the same gesture code offline, compares the result with a label file, reports recall, precision, latency and false landings, and searches thresholds. Videos never enter the repository, only landmarks and labels. 43 tests plus a synthetic clip that exercises the whole pipeline.
 - **Simulator, protocol, visualizer.** A drone simulator with a cinematic controller, a command protocol with device addressing and profiles, a battery fail-safe, and a three.js web visualizer fed over WebSocket.
 - **Hardware study.** Compares onboard computers, flight controllers, sensors and firmware versions for this task. Its conclusion: a self-built 2.2-inch ducted quad of 150–200 g with battery for indoor use, an onboard computer under 20 g, and Betaflight 2026.6 for position hold without GPS. Each figure is marked as read from a primary source, taken from search results only, or computed.
@@ -80,11 +81,11 @@ Each item is implemented in `src/` and has unit tests that run without a camera,
 - Nothing has run on an onboard computer. There are no measured frame rates for MediaPipe Hands or Pose on boards under 20 g.
 - Indoor position hold (optical flow plus a ToF rangefinder) is studied, not implemented.
 - The phone app has no user interface.
-- Path A (recognition from the Goggles 3 live view on a phone) has not been tried: the delay and the way to get frames from DJI Fly are unknown.
+- Path A (recognition from the Goggles 3 live view on a phone) has not been tried: the delay and the way to get frames from DJI Fly are unknown. The command link needs a small ESP32-S3 bridge between the phone and the radio (SBUS into the AUX port, or ESP-NOW to the ELRS backpack); its firmware is not written, and the trainer takeover has not been tried on a radio.
 
 ## Roadmap
 
-1. Path A: measure the delay from a gesture to the frame on the phone with the O4 Pro and Goggles 3, and find a legitimate way to feed DJI Fly frames to the recognizer.
+1. Path A: measure the delay from a gesture to the frame on the phone with the O4 Pro and Goggles 3, and find a legitimate way to feed DJI Fly frames to the recognizer. Then the ESP32-S3 bridge firmware and a props-off test of the EdgeTX trainer takeover.
 2. Desk test of the MSP bridge on real hardware, then a tethered hover test.
 3. Record and label gesture clips, run them through the bench, adjust thresholds from measurements instead of synthetic data.
 4. Run the gesture pipeline on an onboard computer and measure latency end to end.
