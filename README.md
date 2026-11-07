@@ -68,9 +68,10 @@ Each item is implemented in `src/` and has unit tests that run without a camera,
 - **Long-range "land" signal.** SineControl reads one body-pose signal: turn sideways, stretch the arm forward, lower it. 34 tests.
 - **Landing with confirmation.** The land signal never lands the drone by itself. The pose has to be held for 3 s, the person can cancel by dropping the left fist, and the request times out. 45 tests.
 - **Framing and composition.** Golden-ratio placement at 38.2 % / 61.8 % of the frame, one heading convention shared by the simulator and the visualizer, two portrait shots (face and shoulders, waist up), a guard that keeps a hand from covering the face, and motion limits derived from anonymized DJI Neo 2 telemetry. The default minimum distance to a person is 1.2 m; a portrait may go down to 0.5 m when the planner is told so. 38 + 33 + 12 tests.
-- **MSP bridge to Betaflight.** A pure-stdlib codec for MSP v1 and v2, the Betaflight message table, telemetry in SI units, and RC override at 50 Hz through the MSP OVERRIDE mode. The code cannot arm the drone by design: the ARM channel is read from the flight controller and refused. A flight-controller simulator (Betaflight 2025.12 and 2026.6 behaviour) and a bench CLI with a desk-test checklist are included. 61 tests. Checked against Betaflight source code (2025.12.1 and 2026.6.2), not against a board.
+- **MSP bridge to Betaflight.** A pure-stdlib codec for MSP v1 and v2, the Betaflight message table, telemetry in SI units, and RC override at 50 Hz through the MSP OVERRIDE mode, with an optional roll/pitch cap that keeps the tilt inside the flight envelope. The code cannot arm the drone by design: the ARM channel is read from the flight controller and refused. A flight-controller simulator (Betaflight 2025.12 and 2026.6 behaviour) and a bench CLI with a desk-test checklist are included. 65 tests. Checked against Betaflight source code (2025.12.1 and 2026.6.2), not against a board.
 - **Test bench on real video.** `src/bench/` extracts hand and pose landmarks from a video with MediaPipe Tasks, replays them through the same gesture code offline, compares the result with a label file, reports recall, precision, latency and false landings, and searches thresholds. Videos never enter the repository, only landmarks and labels. 43 tests plus a synthetic clip that exercises the whole pipeline.
 - **Simulator, protocol, visualizer.** A drone simulator with a cinematic controller, a command protocol with device addressing and profiles, a battery fail-safe, and a three.js web visualizer fed over WebSocket.
+- **Flight envelope.** The limits for each gesture-triggered manoeuvre on a 150–200 g ducted quad, indoors (4 × 5 m room) and outdoors: minimum distance to the person, speed and tilt caps, ORBIT radius and speed, ROCKET and DRONY heights and distances, FOLLOW distance, and what happens when the person leaves the frame, commands stop or the battery runs low. Derived with formulas and sources in [`docs/research/flight_envelope.md`](docs/research/flight_envelope.md), kept in one config (`src/simulator/envelope.py`) and checked in a point-mass simulator with the recognition delay. 39 tests. A calculation: nothing measured or flown.
 - **Hardware study.** Compares onboard computers, flight controllers, sensors and firmware versions for this task. Its conclusion: a self-built 2.2-inch ducted quad of 150–200 g with battery for indoor use, an onboard computer under 20 g, and Betaflight 2026.6 for position hold without GPS. Each figure is marked as read from a primary source, taken from search results only, or computed.
 
 ## What is not done yet
@@ -155,14 +156,14 @@ On a real board, follow the [desk-test guide](docs/betaflight/desk_test.md).
 | Path | What is inside |
 |---|---|
 | `src/vision_engine/` | gesture detector, state machine, SineControl, landing confirmation |
-| `src/simulator/`, `src/simulation/`, `src/visualizer/` | drone simulation, framing and cinematography, three.js web visualizer |
+| `src/simulator/`, `src/simulation/`, `src/visualizer/` | drone simulation, framing and cinematography, flight envelope and safety filter (`envelope.py`), three.js web visualizer |
 | `src/msp_bridge/` | MSP codec, Betaflight messages, RC override, flight-controller simulator, bench CLI |
 | `src/bench/` | real-video test bench: extract, replay, labels, metrics, plots, tune |
 | `src/mobile_app/` | phone app logic (no user interface yet) |
 | `src/communication*/`, `src/hardware_interface/`, `src/profiles/` | command protocol, device addressing and profiles, fail-safe |
 | `src/tools/` | stdlib-only extractors for DJI video telemetry (`--anonymize` drops location) |
 | `src/tests/` | unit tests and scenario scripts |
-| `docs/` | gesture spec, hardware study, Betaflight desk-test guide (`betaflight/desk_test.md`), engineering log (`MEMORY.md`), task notes (`AGENTS.md`) |
+| `docs/` | gesture spec, hardware study, flight envelope (`research/flight_envelope.md`), Betaflight desk-test guide (`betaflight/desk_test.md`), engineering log (`MEMORY.md`), task notes (`AGENTS.md`) |
 | `data/` | anonymized telemetry from DJI Neo 2 and O4 Air Unit Pro footage, field map |
 | `betaflight-dumps/` | Betaflight CLI dumps of the test flight controller (SpeedyBee F405 AIO) |
 | `evidence/` | original correspondence with DJI, kept unchanged |
