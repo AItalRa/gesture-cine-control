@@ -18,7 +18,14 @@ class SampleWriterTest {
             LinkProtocol.frameJson("a1b2c3d4", 1, 0, 0.033, 40.0, FrameLandmarks(listOf(hand), pose), metrics),
         )
         File(dir, "header.json").writeText(
-            LinkProtocol.headerJson("a1b2c3d4", "android-screen", 960, 432, null, mapOf("backend" to "mediapipe-android")),
+            LinkProtocol.headerJson(
+                "a1b2c3d4", "android-screen", 768, 432, null,
+                mapOf(
+                    "backend" to "mediapipe-android",
+                    "crop" to CropFractions(0.1, 0.0, 0.1, 0.0).toMap("auto"),
+                    "captured_width" to 960, "captured_height" to 432,
+                ),
+            ),
         )
     }
 }

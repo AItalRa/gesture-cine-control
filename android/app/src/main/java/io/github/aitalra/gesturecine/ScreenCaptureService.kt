@@ -100,6 +100,7 @@ class ScreenCaptureService : Service() {
                     source = "screen",
                     poseVariant = intent.getStringExtra(EXTRA_POSE) ?: "lite",
                     maxSide = intent.getIntExtra(EXTRA_MAX_SIDE, 960),
+                    crop = cropFromExtras(intent),
                 )
                 val wantBadge = intent.getBooleanExtra(EXTRA_BADGE, false)
                 if (data == null) {
@@ -337,6 +338,14 @@ class ScreenCaptureService : Service() {
         const val EXTRA_POSE = "pose"
         const val EXTRA_MAX_SIDE = "max_side"
         const val EXTRA_BADGE = "badge"
+        const val EXTRA_CROP_MODE = "crop_mode"
+        const val EXTRA_CROP = "crop"
+
+        private fun cropFromExtras(i: Intent): CropSettings {
+            val f = i.getDoubleArrayExtra(EXTRA_CROP)
+            val manual = if (f != null && f.size == 4) CropFractions(f[0], f[1], f[2], f[3]) else CropFractions.NONE
+            return CropSettings(i.getStringExtra(EXTRA_CROP_MODE) ?: "off", manual)
+        }
 
         @Volatile var running = false
             private set
@@ -360,6 +369,8 @@ class ScreenCaptureService : Service() {
                 .putExtra(EXTRA_POSE, cfg.poseVariant)
                 .putExtra(EXTRA_MAX_SIDE, cfg.maxSide)
                 .putExtra(EXTRA_BADGE, badge)
+                .putExtra(EXTRA_CROP_MODE, cfg.crop.mode)
+                .putExtra(EXTRA_CROP, cfg.crop.manual.let { doubleArrayOf(it.left, it.top, it.right, it.bottom) })
             ctx.startForegroundService(i)
         }
 
@@ -368,7 +379,9 @@ class ScreenCaptureService : Service() {
         }
 
         fun errorSnapshot(message: String) = Snapshot(
-            preview = null, landmarks = null, frameWidth = 0, frameHeight = 0, captureFps = null, procFps = null,
+            preview = null, landmarks = null, landmarksCrop = CropFractions.NONE, crop = CropFractions.NONE,
+            cropMode = "off", frameWidth = 0, frameHeight = 0, fullWidth = 0, fullHeight = 0,
+            captureFps = null, procFps = null,
             inferMedianMs = null, inferP90Ms = null, handMs = null, poseMs = null, rttMedianMs = null,
             rttP90Ms = null, netMedianMs = null, e2eMedianMs = null, black = false, luma = 0.0, sent = 0,
             replies = 0, dropped = 0, laptopDrops = 0, laptop = null, laptopAgeMs = null, error = message,

@@ -10,7 +10,11 @@ import android.util.AttributeSet
 import android.view.View
 
 /**
- * The last processed frame (downscaled copy) with the landmarks MediaPipe found on the phone.
+ * The last captured frame (downscaled copy of the FULL frame) with:
+ * - the crop box (yellow) that applies now: MediaPipe sees only what is inside it;
+ * - the landmarks MediaPipe found, placed inside the crop they were found in.
+ * In screen mode the picture is the last frame of the other app (DJI Fly): while this app is in front the
+ * preview stays frozen, so the crop can be adjusted against the live view.
  * Hand colour follows the RAW MediaPipe label ("Left" orange, "Right" green); the person's side is decided on
  * the laptop (by the pose wrists, as in the bench), so the colours may disagree with what the laptop shows.
  */
@@ -20,22 +24,46 @@ class LandmarkPreview @JvmOverloads constructor(
 
     private var bitmap: Bitmap? = null
     private var landmarks: FrameLandmarks? = null
+    private var landmarksCrop = CropFractions.NONE
+    private var crop = CropFractions.NONE
     private var frameW = 0
     private var frameH = 0
     private val dst = RectF()
+    private val box = RectF()
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val posePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val leftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 160, 40) }
     private val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(40, 220, 40) }
     private val otherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.GRAY }
+    private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.YELLOW
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+    private val shadePaint = Paint().apply { color = Color.argb(140, 0, 0, 0) }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.LTGRAY; textSize = 32f }
 
-    fun set(preview: Bitmap?, lm: FrameLandmarks?, width: Int, height: Int) {
-        bitmap = preview
-        landmarks = lm
-        frameW = width
-        frameH = height
+    fun set(s: Snapshot) {
+        bitmap = s.preview
+        landmarks = s.landmarks
+        landmarksCrop = s.landmarksCrop
+        crop = s.crop
+        frameW = s.fullWidth
+        frameH = s.fullHeight
         invalidate()
+    }
+
+    /** Shows a crop box right away (before the pipeline confirms it), e.g. after the user typed new values. */
+    fun showCrop(c: CropFractions) {
+        crop = c
+        invalidate()
+    }
+
+    private fun boxOf(c: CropFractions, out: RectF) {
+        out.set(
+            dst.left + c.left.toFloat() * dst.width(), dst.top + c.top.toFloat() * dst.height(),
+            dst.right - c.right.toFloat() * dst.width(), dst.bottom - c.bottom.toFloat() * dst.height(),
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -50,7 +78,7 @@ class LandmarkPreview @JvmOverloads constructor(
                 return
             }
         }
-        // fit the frame into the view, keep the aspect
+        // fit the full frame into the view, keep the aspect
         val vw = width.toFloat()
         val vh = height.toFloat()
         if (vw / vh > aspect) {
@@ -61,12 +89,22 @@ class LandmarkPreview @JvmOverloads constructor(
             dst.set(0f, (vh - h) / 2, vw, (vh + h) / 2)
         }
         if (bmp != null && !bmp.isRecycled) canvas.drawBitmap(bmp, null, dst, bmpPaint)
+        if (!crop.isNone) {
+            boxOf(crop, box)
+            // shade what MediaPipe does not see
+            canvas.drawRect(dst.left, dst.top, dst.right, box.top, shadePaint)
+            canvas.drawRect(dst.left, box.bottom, dst.right, dst.bottom, shadePaint)
+            canvas.drawRect(dst.left, box.top, box.left, box.bottom, shadePaint)
+            canvas.drawRect(box.right, box.top, dst.right, box.bottom, shadePaint)
+            canvas.drawRect(box, boxPaint)
+        }
         val lm = landmarks ?: return
+        boxOf(landmarksCrop, box)
         val r = maxOf(2f, dst.width() / 160f)
         lm.pose?.let { pose ->
             for (p in 0 until POSE_POINTS) {
                 if (pose.lm[p * 5 + 3] < 0.5f) continue
-                canvas.drawCircle(dst.left + pose.lm[p * 5] * dst.width(), dst.top + pose.lm[p * 5 + 1] * dst.height(), r, posePaint)
+                canvas.drawCircle(box.left + pose.lm[p * 5] * box.width(), box.top + pose.lm[p * 5 + 1] * box.height(), r, posePaint)
             }
         }
         for (h in lm.hands) {
@@ -76,7 +114,7 @@ class LandmarkPreview @JvmOverloads constructor(
                 else -> otherPaint
             }
             for (p in 0 until HAND_POINTS) {
-                canvas.drawCircle(dst.left + h.lm[p * 3] * dst.width(), dst.top + h.lm[p * 3 + 1] * dst.height(), r, paint)
+                canvas.drawCircle(box.left + h.lm[p * 3] * box.width(), box.top + h.lm[p * 3 + 1] * box.height(), r, paint)
             }
         }
     }

@@ -36,7 +36,9 @@ a new ``session`` resets the FSM. The detector windows are counted in frames for
 rate they last longer in seconds (a warning is printed, as in the bench).
 
 ``--record`` writes what was received as a normal bench ``*.landmarks.jsonl`` (the phone header plus frames,
-without the link fields), so a session can be replayed later with ``python3 -m bench replay``.
+without the link fields), so a session can be replayed later with ``python3 -m bench replay``. When the phone
+changes what the coordinates refer to (image size or the crop to the video area, ``extract.crop`` in the
+header), a new file is started, so one file never mixes two normalizations.
 
 Security: the receiver has no authentication. Run it only on a trusted local network; it only prints.
 Only numpy and the standard library are needed; ``--window`` imports cv2 lazily.
@@ -257,15 +259,35 @@ class Receiver:
             self.log(f"bad datagram: {exc}")
             return None
 
+    @staticmethod
+    def geometry(header: ClipHeader) -> Tuple[Any, Any, str]:
+        """What the normalized coordinates refer to: image size and the phone-side crop."""
+        crop = header.extract.get("crop")
+        return (header.source.get("width"), header.source.get("height"),
+                json.dumps(crop, sort_keys=True) if crop is not None else "")
+
+    @staticmethod
+    def describe_crop(header: ClipHeader) -> str:
+        crop = header.extract.get("crop")
+        if not isinstance(crop, dict) or crop.get("mode", "off") == "off":
+            return "crop off"
+        edges = " ".join(f"{k[0].upper()} {100 * float(crop.get(k) or 0):.1f}%" for k in ("left", "top", "right", "bottom"))
+        full = f" of {header.extract.get('captured_width')}x{header.extract.get('captured_height')}"
+        return f"crop {crop.get('mode')}: {edges}{full if header.extract.get('captured_width') else ''}"
+
     def _on_header(self, msg: Dict[str, Any]) -> None:
         self._ensure_session(msg)
         header = ClipHeader.from_json(msg)
         self.stats.headers += 1
-        if self.header is None:
+        changed = self.header is not None and self.geometry(header) != self.geometry(self.header)
+        if self.header is None or changed:
             src = header.source
-            self.log(f"header: {src.get('name')} {src.get('width')}x{src.get('height')} "
-                     f"backend={header.extract.get('backend')}")
+            self.log(f"header{' changed' if changed else ''}: {src.get('name')} {src.get('width')}x{src.get('height')} "
+                     f"{self.describe_crop(header)} backend={header.extract.get('backend')}")
         self.header = header
+        if changed and self._recording_started:
+            # the coordinates now refer to another image: one bench file must not mix the two
+            self._recording_started = False
         self._start_recording()
 
     def _drop(self, msg: Dict[str, Any], reason: str) -> Dict[str, Any]:

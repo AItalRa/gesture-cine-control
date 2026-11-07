@@ -2,6 +2,8 @@ package io.github.aitalra.gesturecine
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -19,16 +21,27 @@ data class PipelineConfig(
     val source: String,
     /** "lite" | "full" */
     val poseVariant: String,
-    /** longer side of the frame given to MediaPipe, px */
+    /** longer side of the captured frame, px (the crop is taken from this frame) */
     val maxSide: Int,
+    /** crop to the video area before MediaPipe; can be changed while running ([FramePipeline.setCrop]) */
+    val crop: CropSettings = CropSettings.OFF,
 )
 
 /** What the UI shows: the latest processed frame, the measurements and the laptop's last answer. */
 class Snapshot(
+    /** downscaled FULL captured frame; the landmarks are drawn inside [landmarksCrop] of it */
     val preview: Bitmap?,
     val landmarks: FrameLandmarks?,
+    val landmarksCrop: CropFractions,
+    /** the crop that applies now (drawn as a box; may differ from [landmarksCrop] while the preview is frozen) */
+    val crop: CropFractions,
+    val cropMode: String,
+    /** size of the image given to MediaPipe (after the crop) */
     val frameWidth: Int,
     val frameHeight: Int,
+    /** size of the captured frame (before the crop) */
+    val fullWidth: Int,
+    val fullHeight: Int,
     val captureFps: Double?,
     val procFps: Double?,
     val inferMedianMs: Double?,
@@ -56,6 +69,8 @@ object PipelineHub {
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArrayList<(Snapshot) -> Unit>()
     @Volatile var pipeline: FramePipeline? = null
+    /** true while this app's own screen is in front: then a screen capture shows this app, not DJI Fly */
+    @Volatile var appVisible = false
     @Volatile var last: Snapshot? = null
         private set
 
@@ -142,17 +157,76 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
     private var landmarkers: Landmarkers? = null
     private var link: UdpLink? = null
     private var lastHeaderNs = 0L
-    private var headerSize = 0 to 0
     private var lastPublishNs = 0L
     private var lastPreviewNs = 0L
     private var lastPreview: Bitmap? = null
     private var lastLandmarks: FrameLandmarks? = null
+    private var lastLandmarksCrop = CropFractions.NONE
     private var lastSize = 0 to 0
+    private var lastFullSize = 0 to 0
+    private var headerKey = ""
+
+    @Volatile private var cropSettings: CropSettings = config.crop
+    @Volatile private var appliedCrop: CropFractions = CropFractions.NONE
+    @Volatile private var autoCrop: CropFractions? = null
+    private var lastAutoNs = 0L
+    private var cropBitmap: Bitmap? = null
+    private var cropCanvas: Canvas? = null
+    private val srcRect = Rect()
+    private val dstRect = Rect()
     private var frameIndex = 0L
     private var seq = 0L
     private val sample = IntArray(SAMPLES * SAMPLES)
 
     fun nowMs(): Double = (System.nanoTime() - startNs) / 1e6
+
+    /** Changes the crop while running (from the UI thread); the next frame and header use it. */
+    fun setCrop(settings: CropSettings) {
+        cropSettings = settings
+        if (settings.mode != "auto") autoCrop = null
+        publish(force = true)
+    }
+
+    private fun currentCrop(): CropFractions {
+        val s = cropSettings
+        return when (s.mode) {
+            "manual" -> s.manual
+            "auto" -> autoCrop ?: CropFractions.NONE
+            else -> CropFractions.NONE
+        }
+    }
+
+    /** Auto mode: look for dark bars about once a second on a 160 px wide copy of the full frame. */
+    private fun updateAutoCrop(frame: Bitmap, nowNs: Long) {
+        if (nowNs - lastAutoNs < AUTO_EVERY_NS) return
+        lastAutoNs = nowNs
+        val gw = AUTO_GRID_WIDTH
+        val gh = maxOf(4, (frame.height.toLong() * gw / frame.width).toInt())
+        val small = Bitmap.createScaledBitmap(frame, gw, gh, false)
+        val argb = IntArray(gw * gh)
+        small.getPixels(argb, 0, gw, 0, 0, gw, gh)
+        if (small !== frame) small.recycle()
+        val found = BarDetector.detect(BarDetector.luma(argb), gw, gh) ?: return   // almost black: keep the last one
+        autoCrop = BarDetector.stable(autoCrop, found)
+    }
+
+    /** The image MediaPipe gets: the frame itself, or the crop drawn into a reused bitmap. */
+    private fun cropped(frame: Bitmap, r: IntArray): Bitmap {
+        if (r[0] == 0 && r[1] == 0 && r[2] == frame.width && r[3] == frame.height) return frame
+        val cw = r[2] - r[0]
+        val ch = r[3] - r[1]
+        var b = cropBitmap
+        if (b == null || b.width != cw || b.height != ch) {
+            b?.recycle()
+            b = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+            cropBitmap = b
+            cropCanvas = Canvas(b)
+        }
+        srcRect.set(r[0], r[1], r[2], r[3])
+        dstRect.set(0, 0, cw, ch)
+        cropCanvas!!.drawBitmap(frame, srcRect, dstRect, null)
+        return b!!
+    }
 
     fun start() {
         running = true
@@ -235,6 +309,9 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
         landmarkers = null
         link?.close()
         link = null
+        cropBitmap?.recycle()
+        cropBitmap = null
+        cropCanvas = null
     }
 
     private fun process(frame: Bitmap, captureNs: Long) {
@@ -251,13 +328,24 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
         val (mean, std) = BlackFrameDetector.lumaStats(sample, SAMPLES, SAMPLES, SAMPLES)
         val isBlack = black.update(mean, std, captureNs)
 
+        // A screen capture while this app is in front shows this app: do not learn the auto crop from it,
+        // and keep the preview on the last frame of the other app (DJI Fly) so the crop can be checked on it.
+        val showsOtherApp = config.source != "screen" || !PipelineHub.appVisible
+        if (!isBlack && showsOtherApp && cropSettings.mode == "auto") updateAutoCrop(frame, captureNs)
+        val crop = currentCrop()
+        appliedCrop = crop
+        val r = crop.rect(w, h)
+        val input = cropped(frame, r)
+        val cw = input.width
+        val ch = input.height
+
         val tS = (captureNs - startNs) / 1e9
         val idx = frameIndex++
         val lm: FrameLandmarks
         if (isBlack) {
             lm = FrameLandmarks(emptyList(), null)   // nothing to recognize; the laptop sees "no person"
         } else {
-            val det = landmarkers!!.detect(frame, (tS * 1000).toLong())
+            val det = landmarkers!!.detect(input, (tS * 1000).toLong())
             lm = det.landmarks
             handStat.add(det.handMs)
             poseStat.add(det.poseMs)
@@ -266,10 +354,11 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
         val now = System.nanoTime()
         procFps.tick(now)
 
-        if (now - lastHeaderNs > HEADER_EVERY_NS || headerSize != (w to h)) {
-            link?.send(header(w, h))
+        val key = "${cw}x$ch ${crop.describe()} ${cropSettings.mode}"
+        if (now - lastHeaderNs > HEADER_EVERY_NS || key != headerKey) {
+            link?.send(header(cw, ch, w, h, crop))
             lastHeaderNs = now
-            headerSize = w to h
+            headerKey = key
         }
         val s = ++seq
         seqRing[(s % seqRing.size).toInt()] = s
@@ -281,18 +370,22 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
         )
         if (link?.send(LinkProtocol.frameJson(session, s, idx, tS, nowMs(), lm, metrics)) == true) sent++
 
-        lastLandmarks = lm
-        lastSize = w to h
-        if (now - lastPreviewNs > PREVIEW_EVERY_NS) {
-            lastPreviewNs = now
-            val pw = PREVIEW_WIDTH
-            val ph = maxOf(1, (h.toLong() * pw / w).toInt())
-            lastPreview = Bitmap.createScaledBitmap(frame, pw, ph, true)
+        lastSize = cw to ch
+        lastFullSize = w to h
+        if (showsOtherApp) {
+            lastLandmarks = lm
+            lastLandmarksCrop = crop
+            if (now - lastPreviewNs > PREVIEW_EVERY_NS) {
+                lastPreviewNs = now
+                val pw = PREVIEW_WIDTH
+                val ph = maxOf(1, (h.toLong() * pw / w).toInt())
+                lastPreview = Bitmap.createScaledBitmap(frame, pw, ph, true)
+            }
         }
         publish(force = false)
     }
 
-    private fun header(w: Int, h: Int): String {
+    private fun header(w: Int, h: Int, fullW: Int, fullH: Int, crop: CropFractions): String {
         val poseSpec = Models.pose(config.poseVariant)
         val extract = mapOf(
             "backend" to "mediapipe-android",
@@ -306,7 +399,14 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
             "min_tracking_confidence" to 0.5,
             "min_pose_detection_confidence" to 0.5,
             "min_pose_presence_confidence" to 0.5,
-            "coordinates" to if (config.source == "screen") "normalized to the captured screen" else "normalized to the camera frame",
+            "coordinates" to when {
+                !crop.isNone -> "normalized to the crop of the captured ${if (config.source == "screen") "screen" else "camera frame"}"
+                config.source == "screen" -> "normalized to the captured screen"
+                else -> "normalized to the camera frame"
+            },
+            "crop" to crop.toMap(cropSettings.mode),
+            "captured_width" to fullW,
+            "captured_height" to fullH,
             "hand_model" to mapOf("name" to Models.HAND.name, "file" to Models.HAND.fileName,
                 "sha256" to Models.HAND.sha256, "url" to Models.HAND.url),
             "pose_model" to mapOf("name" to poseSpec.name, "file" to poseSpec.fileName,
@@ -340,8 +440,10 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
         val reply = laptop
         PipelineHub.publish(
             Snapshot(
-                preview = lastPreview, landmarks = lastLandmarks,
+                preview = lastPreview, landmarks = lastLandmarks, landmarksCrop = lastLandmarksCrop,
+                crop = if (cropSettings.mode == "manual") cropSettings.manual else appliedCrop, cropMode = cropSettings.mode,
                 frameWidth = lastSize.first, frameHeight = lastSize.second,
+                fullWidth = lastFullSize.first, fullHeight = lastFullSize.second,
                 captureFps = captureFps.fps(now), procFps = procFps.fps(now),
                 inferMedianMs = infer.median(), inferP90Ms = infer.p90(),
                 handMs = handStat.median(), poseMs = poseStat.median(),
@@ -365,6 +467,8 @@ class FramePipeline(appContext: Context, val config: PipelineConfig) {
         private const val PUBLISH_EVERY_NS = 66_000_000L
         private const val PREVIEW_EVERY_NS = 100_000_000L
         private const val PREVIEW_WIDTH = 480
+        private const val AUTO_EVERY_NS = 1_000_000_000L
+        private const val AUTO_GRID_WIDTH = 160
         const val TASKS_VISION_VERSION = "1.2.2"
 
         fun fmt(v: Double?, unit: String, decimals: Int = 0): String =
