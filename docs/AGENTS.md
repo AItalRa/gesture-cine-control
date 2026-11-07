@@ -280,18 +280,6 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 
 ---
 
-## Skills
-Use the skill tool to load a skill when a task matches its description.
-<available_skills>
-  <skill>
-    <name>customize-opencode</name>
-    <description>Use ONLY when the user is editing or creating opencode's own configuration: opencode.json, opencode.jsonc, files under .opencode/, or files under ~/.config/opencode/. Also use when creating or fixing opencode agents, subagents, skills, plugins, MCP servers, or permission rules. Do not use for the user's own application code, or for any project that is not configuring opencode itself.</description>
-    <location>file:///Users/aital_ra/%3Cbuilt-in%3E</location>
-  </skill>
-</available_skills>
-
----
-
 ## Open tasks for contributors (issues, 01.11.2026; numbers checked against GitHub 06.11.2026)
 The repository is public; tasks for external contributors are moved to GitHub Issues with the labels `good first issue` / `help wanted`:
 1. (#1) Verification of `msp_bridge` on a real SpeedyBee F405 AIO on a bench without propellers (hardware needed). — **guide and checklist ready 06.11.2026**: `docs/betaflight/desk_test.md`, `bench --checklist`; waiting for the author's run.
