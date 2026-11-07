@@ -326,3 +326,7 @@ The repository is public; tasks for external contributors are moved to GitHub Is
 6. (no issue) GitHub Actions: running the test suite on every PR. — **done 01.11.2026**: `.github/workflows/tests.yml` (Python 3.10 and 3.12, numpy only) runs `python3 src/run_tests.py` (all 33 files) and `scripts/check_privacy.py` (video/SRT/raw CSV/coordinates/photos in betaflight-dumps/) on every PR and push to `main`. The issue and PR templates are in `.github/`.
 Rules for contributors — `CONTRIBUTING.md` in the root (English).
 
+
+## NEO MODE (`onboard/neo_mode.py`, `onboard/sbus.py`) — controller-free flight (07.11.2026, EXPERIMENTAL)
+- The ONLY place in the project allowed to command ARM, and only with `NeoConfig.enabled = True` and the full sequence (COMMAND_READY → TAKEOFF → preflight → 3 s countdown → FC must confirm ARMED). Never on a timer. Do not weaken without the author.
+- Design, stop paths, Betaflight warnings and open questions: `docs/research/neo_mode.md`. Tests: `tests/test_neo_mode.py` (29).
