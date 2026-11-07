@@ -44,7 +44,7 @@ The end result of this track:
 |---|---|
 | Phone app | Application logic exists in Python (`src/mobile_app/`: state machine, landing confirmation, UDP client). There is no phone interface yet. The webcam demo below is the way to try the gestures today. |
 | Hardware list | Study done: [`docs/research/companion_computer.md`](docs/research/companion_computer.md) (path A — configuration C, path B — configuration A). Not yet built or flown. |
-| Recognition software | Gesture engine and MSP bridge written and tested in simulation. Not yet run on a phone with the Goggles 3 live view (path A) or on an onboard computer (path B). |
+| Recognition software | Gesture engine and MSP bridge written and tested in simulation. Path B: the onboard service for the Radxa ZERO 3W is written ([`src/onboard/`](src/onboard/), setup guide [`docs/path_b_setup.md`](docs/path_b_setup.md)) and tested against a flight-controller simulator only. Not yet run on a phone with the Goggles 3 live view (path A) or on a real onboard computer (path B). |
 | Betaflight setup | The bridge uses the MSP OVERRIDE mode; the reference flight controller dumps are in `betaflight-dumps/`. Step-by-step desk test: [`docs/betaflight/desk_test.md`](docs/betaflight/desk_test.md). Not yet checked on a board. |
 
 ## Gestures
@@ -71,13 +71,14 @@ Each item is implemented in `src/` and has unit tests that run without a camera,
 - **MSP bridge to Betaflight.** A pure-stdlib codec for MSP v1 and v2, the Betaflight message table, telemetry in SI units, and RC override at 50 Hz through the MSP OVERRIDE mode. The code cannot arm the drone by design: the ARM channel is read from the flight controller and refused. A flight-controller simulator (Betaflight 2025.12 and 2026.6 behaviour) and a bench CLI with a desk-test checklist are included. 61 tests. Checked against Betaflight source code (2025.12.1 and 2026.6.2), not against a board.
 - **Test bench on real video.** `src/bench/` extracts hand and pose landmarks from a video with MediaPipe Tasks, replays them through the same gesture code offline, compares the result with a label file, reports recall, precision, latency and false landings, and searches thresholds. Videos never enter the repository, only landmarks and labels. 43 tests plus a synthetic clip that exercises the whole pipeline.
 - **Simulator, protocol, visualizer.** A drone simulator with a cinematic controller, a command protocol with device addressing and profiles, a battery fail-safe, and a three.js web visualizer fed over WebSocket.
+- **Path B onboard service.** `src/onboard/` runs on the onboard computer: camera, MediaPipe, the same gesture code, short manoeuvres with small stick limits (roll, pitch and yaw only; throttle and arming stay with the pilot), and MSP to Betaflight. Watchdogs return to centred sticks when the camera or recognition stops, and on Betaflight 2026.6 or newer the service then goes silent so the flight controller hands the sticks back to the transmitter; manoeuvres are refused on older firmware. A local web page over the board's Wi-Fi shows the status and changes the mode and limits on the ground only. Installed as a systemd service by one script. 45 tests against the flight-controller simulator; OS, wiring and hardware facts in [`docs/research/onboard_computer.md`](docs/research/onboard_computer.md).
 - **Hardware study.** Compares onboard computers, flight controllers, sensors and firmware versions for this task. Its conclusion: a self-built 2.2-inch ducted quad of 150–200 g with battery for indoor use, an onboard computer under 20 g, and Betaflight 2026.6 for position hold without GPS. Each figure is marked as read from a primary source, taken from search results only, or computed.
 
 ## What is not done yet
 
 - The MSP bridge has not been connected to a real flight controller. The next step is a desk test on a SpeedyBee F405 AIO without propellers: follow [`docs/betaflight/desk_test.md`](docs/betaflight/desk_test.md), which runs a checklist and writes a report without identifiers.
 - No real gesture videos have been run through the bench. Every threshold was tuned on synthetic data.
-- Nothing has run on an onboard computer. There are no measured frame rates for MediaPipe Hands or Pose on boards under 20 g.
+- Nothing has run on an onboard computer. The path B service exists but has not been installed on a Radxa ZERO 3W yet. There are no measured frame rates for MediaPipe Hands or Pose on boards under 20 g; `python -m onboard.measure` is ready to measure them.
 - Indoor position hold (optical flow plus a ToF rangefinder) is studied, not implemented.
 - The phone app has no user interface.
 - Path A (recognition from the Goggles 3 live view on a phone) has not been tried: the delay and the way to get frames from DJI Fly are unknown.
@@ -87,7 +88,7 @@ Each item is implemented in `src/` and has unit tests that run without a camera,
 1. Path A: measure the delay from a gesture to the frame on the phone with the O4 Pro and Goggles 3, and find a legitimate way to feed DJI Fly frames to the recognizer.
 2. Desk test of the MSP bridge on real hardware, then a tethered hover test.
 3. Record and label gesture clips, run them through the bench, adjust thresholds from measurements instead of synthetic data.
-4. Run the gesture pipeline on an onboard computer and measure latency end to end.
+4. Path B: install the onboard service on a Radxa ZERO 3W ([`docs/path_b_setup.md`](docs/path_b_setup.md)), measure the recognition frame rate, power and heat, then latency end to end.
 5. Indoor position hold with optical flow and a rangefinder on Betaflight 2026.6.
 6. Phone app for testing the features, and a written Betaflight setup guide for the reference build.
 

@@ -716,6 +716,33 @@ class TestRecognizer(unittest.TestCase):
         self.assertNotIn("serial", sys.modules)
 
 
+# ============================================================================ speed measurement tool
+class TestMeasure(unittest.TestCase):
+    def test_run_measurement_with_fake_models(self):
+        from onboard.measure import percentiles, run_measurement
+        clock = FakeClock(0.0)
+
+        class FakeLandmarkers:
+            def detect_hands(self, rgb, t_ms):
+                clock.advance(0.040)
+                return ["hand"]
+
+            def detect_pose(self, rgb, t_ms):
+                clock.advance(0.020)
+                return None
+
+        def frames():
+            clock.advance(0.005)
+            return np.zeros((4, 4, 3), np.uint8)
+        res = run_measurement(frames, FakeLandmarkers(), n=100, warmup=10, clock=clock)
+        self.assertEqual(res["frames"], 100)
+        self.assertAlmostEqual(res["hands_ms"]["p50"], 40.0, places=3)
+        self.assertAlmostEqual(res["pose_ms"]["p95"], 20.0, places=3)
+        self.assertAlmostEqual(res["frame_total_ms"]["mean"], 65.0, places=3)
+        self.assertAlmostEqual(res["fps"], 1000.0 / 65.0, places=1)
+        self.assertEqual(percentiles([])["n"], 0)
+
+
 # ============================================================================ install script
 SCRIPT = os.path.join(os.path.dirname(__file__), "..", "onboard", "deploy", "install.sh")
 

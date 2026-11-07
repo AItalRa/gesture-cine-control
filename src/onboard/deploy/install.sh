@@ -11,6 +11,7 @@
 #   --wifi-ap SSID    create/update a NetworkManager access point connection "gesture-cine-ap"
 #   --wifi-pass P     its WPA2 passphrase (8–63 characters; required with --wifi-ap)
 #   --wifi-band a|bg  a = 5 GHz (default: keeps 2.4 GHz free for a 2.4 GHz radio link), bg = 2.4 GHz
+#   --wifi-ifname IF  the Wi-Fi interface (default wlan0; see `nmcli device`)
 #   --no-apt --no-user --no-pip --no-models --no-systemctl   skip a step
 #
 # Steps: apt packages → system user → code into /opt/gesture-cine/src → venv + MediaPipe → models →
@@ -23,6 +24,7 @@ PIN=""
 AP_SSID=""
 AP_PASS=""
 AP_BAND="a"
+AP_IFNAME="wlan0"
 DO_APT=1; DO_USER=1; DO_PIP=1; DO_MODELS=1; DO_SYSTEMCTL=1
 SERVICE_USER="gesture-cine"
 MEDIAPIPE_VERSION="1.2.2"     # the version the author's bench clips were extracted with; aarch64 wheel on PyPI
@@ -34,6 +36,7 @@ while [ $# -gt 0 ]; do
     --wifi-ap) AP_SSID="$2"; shift 2 ;;
     --wifi-pass) AP_PASS="$2"; shift 2 ;;
     --wifi-band) AP_BAND="$2"; shift 2 ;;
+    --wifi-ifname) AP_IFNAME="$2"; shift 2 ;;
     --no-apt) DO_APT=0; shift ;;
     --no-user) DO_USER=0; shift ;;
     --no-pip) DO_PIP=0; shift ;;
@@ -168,10 +171,11 @@ if [ -n "$AP_SSID" ]; then
     nmcli connection modify gesture-cine-ap 802-11-wireless.ssid "$AP_SSID" 802-11-wireless.band "$AP_BAND" \
       wifi-sec.psk "$AP_PASS"
   else
-    nmcli connection add type wifi ifname wlan0 con-name gesture-cine-ap autoconnect yes ssid "$AP_SSID" \
-      802-11-wireless.mode ap 802-11-wireless.band "$AP_BAND" ipv4.method shared \
-      wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$AP_PASS"
+    # The form of Radxa's own guide (common/radxa-os/_ap-and-sta.mdx); `band` is from the nmcli manual.
+    nmcli device wifi hotspot ifname "$AP_IFNAME" con-name gesture-cine-ap ssid "$AP_SSID" band "$AP_BAND" \
+      password "$AP_PASS"
   fi
+  nmcli connection modify gesture-cine-ap connection.autoconnect yes
   nmcli connection up gesture-cine-ap || echo "could not start the access point now; it starts on the next boot" >&2
   say "page: http://10.42.0.1:8080/ (NetworkManager's default address for a shared connection)"
 fi
