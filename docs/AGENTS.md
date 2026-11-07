@@ -63,7 +63,7 @@ The codebase is **WORKING (at a basic level)**. Stage 1 is complete:
 - ✅ `protocol.py` — added `CMD_SET_THRUST`, `CMD_SET_ACTION`, `CMD_MODE_CHANGE`
 - ✅ `simulator/drone.py` — consolidated + `Obstacle` + `step()` + `get_sensor_data()` + `apply_control()`
 
-### Tests: 37/37 files green, 493 unit tests (run of 06.11.2026, branch `feat/desk-test-guide` after merging `main` with `feat/gestures-clip-fixes`: 36/36 files, 476 unit, + `test_msp_checklist.py` 17; before both 34/34 files, 446 unit). Per-file history below is from 01.11.2026.
+### Tests: 39/39 files green (run of 07.11.2026, branch `feat/elrs-link`: + `tests/test_crsf.py` 56; before 38/38). Earlier: 37/37 files green, 493 unit tests (run of 06.11.2026, branch `feat/desk-test-guide` after merging `main` with `feat/gestures-clip-fixes`: 36/36 files, 476 unit, + `test_msp_checklist.py` 17; before both 34/34 files, 446 unit). Per-file history below is from 01.11.2026.
 ### Tests: 34/34 files green (run of 01.11.2026, branch `merge/2026-11-01` — main after merging PR #1–#5)
 Run: `cd src && PYTHONPATH=. python3 <file>.py`.
 Unit (13 files, 418 tests): `tests/test_gestures.py` 76, `tests/test_land_confirm.py` 45, `tests/test_msp_bridge.py` 44, `tests/test_bench.py` 43, `tests/test_cinematography.py` 38, `tests/test_sine_control.py` 34, `tests/test_visualizer.py` 34, `tests/test_framing.py` 33, `tests/test_protocol_addressing.py` 28, `tests/test_battery_failsafe.py` 15, `tests/test_device_profiles.py` 14, `tests/test_motion_limits.py` 12, `tests/test_communication_robustness.py` 2.
@@ -156,6 +156,7 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - [x] Desk-test guide `docs/betaflight/desk_test.md` + the checklist mode `python3 -m msp_bridge.bench --port … --mask 15 --checklist --report …` (06.11.2026; run only against the simulator, incl. pyserial over a pseudo-terminal)
 - [ ] Verification of the bridge on a real board on a bench without propellers (issue #1) — the author runs the guide: USB quick check, then a USB-UART adapter on UART4/UART6 with the Configurator open
 - [ ] Connection to a real Neo 2 via the DJI Mobile SDK — **blocker**: Neo/Neo 2 are not supported in SDK V5 (see MEMORY.md)
+- [~] Path A command link phone → ELRS → Betaflight (07.11.2026): research `docs/research/phone_to_drone_link.md` + `src/crsf/` + Kotlin codec, synthetic tests only; next: ESP32-S3 bridge firmware, props-off trainer takeover test (see the CRSF section below)
 - [~] Port the gesture pipeline to the phone (MediaPipe) — path A prototype 06.11.2026: MediaPipe runs ON THE PHONE (`android/`), the gesture logic stays in Python on the laptop (`bench.receive`); builds and passes unit tests, **not verified on a device**. Porting the gesture logic itself to Kotlin is a separate task.
 
 ---
@@ -165,6 +166,13 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - **Rules:** no DJI code, no interaction with DJI Fly beyond what is on the screen, no commands to a drone. Wire protocol `gcc.link/1` is documented in `src/bench/receive.py`; constants shared with Python (model pins, link version) are checked by `tests/test_phone_receiver.py`.
 - **Build:** `cd android && ./gradlew :app:assembleDebug` (needs Google Maven); CI artifact from `.github/workflows/android.yml`. Install steps for a non-developer: `android/README.md`.
 - **Status:** builds, JVM unit tests and lint pass; NOT verified on a phone, with DJI Fly or with Goggles 3 (see MEMORY.md, session 06.11.2026).
+
+## CRSF / ELRS LINK (`crsf/`) — path A commands (07.11.2026)
+- **What it is:** stdlib-only. `protocol.py` CRSF codec (CRC8 0xD5 + command CRC 0xBA, 0x16 RC channels, µs↔ticks with 1500 → 992 and 988 → 173 like EdgeTX, Betaflight decode `0.62477120195241·t + 881`, 0x14 link stats, 0x21 flight mode, 0x32 commands, 0x3A.0x10 timing correction, resynchronising stream parser). `rates.py` Betaflight ACTUAL rates + ANGLE tilt inverted (author's rates in `profiles/fpv_f405.json` → `betaflight_rates`). `link.py` `CrsfRcController` (setpoints in degrees / deg/s → 16-channel frames). `gesture_rc.py` `GestureRcAdapter` (gesture intents → stick programs, `make_link(profile, limits)`). `trainer.py` SBUS + ELRS Backpack 0x0383 encoders (4 sticks only). `test_vectors.json` shared with `android/app/src/test/resources/crsf_test_vectors.json` (a test checks they are identical).
+- **Safety (same scheme as msp_bridge):** CH5/AUX1 (ELRS arm channel) and the profile's ARM channel are pinned at `disarm_us` 1000 in every frame and can never be configured; a status byte may not carry ARMED; tilt/yaw limits physical (default `NEO2_NEAR_PERSON` 5.8° / 68.1 deg/s); throttle not controlled unless hover/window/fail-safe are given; slew limits; watchdog 0.5 s → neutral frames keep coming; sticks move only while 0x21 says `ANGL` (fresh < 1 s) and uplink LQ ≥ 70 % (explicit `require_flight_modes=None, min_link_quality=None` for a path without telemetry). LAND on path A = sticks neutral, the pilot lands.
+- **Recommended hardware route:** EdgeTX trainer input on a pilot switch (stick mode / TRx mixes, never "Chans"), via the ELRS Backpack trainer input or SBUS into an AUX port; an ESP32-S3 bridge between phone and radio side (firmware not written). Details and sources: `docs/research/phone_to_drone_link.md`.
+- **Run:** `cd src && PYTHONPATH=. python3 tests/test_crsf.py` (56). Kotlin: `CrsfTest` (13) in `android/` (CI).
+- **Not verified:** anything on a radio, module, receiver or FC; the adapter's manoeuvres are open loop.
 
 ## VISUALIZER (`visualizer/`) — simulator web visualizer
 - **What it is:** a three.js page (0.187.0, MIT, installed from npm) draws the drone, the trajectory flown, the plan of the active move, the human target, the camera field of view and the composition grid (thirds + golden ratio), plus an inset "drone camera view" with the same grid and a target marker. The state is streamed by a Python server over WebSocket.
