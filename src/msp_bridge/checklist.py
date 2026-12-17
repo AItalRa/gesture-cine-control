@@ -190,11 +190,14 @@ def firmware_line(api: Optional[M.ApiVersion]) -> str:
 
 # ----------------------------------------------------------------------------- the checklist
 class DeskChecklist:
-    def __init__(self, bridge: MspBridge, config: OverrideConfig, options: Optional[ChecklistOptions] = None,
+    def __init__(self, bridge: MspBridge, config, options: Optional[ChecklistOptions] = None,
                  operator=None, out=None, clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep, service: Optional[Callable[[], None]] = None):
+        """config: an OverrideConfig, or a callable(snapshot) → OverrideConfig that runs after the handshake
+        (so the profile can take the neutral-frame throttle from the flight controller's ap_hover_throttle)."""
         self.bridge = bridge
-        self.base_config = config
+        self._config_factory = None if isinstance(config, OverrideConfig) else config
+        self.base_config: Optional[OverrideConfig] = config if isinstance(config, OverrideConfig) else None
         self.opt = options or ChecklistOptions()
         self.out = out
         self.operator = operator or ConsoleOperator(out)
@@ -450,6 +453,20 @@ class DeskChecklist:
     def step_config(self) -> None:
         r = self._step("config", "Flight controller configuration")
         snap = self.bridge.snapshot
+        if snap.hover_throttle_us is not None:
+            self.facts["hover_throttle"] = f"{snap.hover_throttle_us} µs (ap_hover_throttle)"
+            r.add(f"hover throttle (ap_hover_throttle): {snap.hover_throttle_us} µs")
+        else:
+            r.add("hover throttle (ap_hover_throttle): not answered (MSP_GPS_RESCUE missing in this build)")
+        if self._config_factory is not None:
+            try:
+                self.base_config = self._config_factory(snap)
+            except OverrideConfigError as exc:
+                r.add(f"FAIL: bridge configuration: {exc}")
+                self._finish(r, FAIL)
+                raise ChecklistAbort("bridge configuration")
+        if self.base_config.is_masked_name("throttle"):
+            r.add(f"neutral-frame throttle (sent if the command source stops): {self.base_config.failsafe_throttle_us} µs")
         self.guard = ArmGuard(snap.mode_ranges, self.base_config.arm_channel_indices)
         fatal = False
         for p in self.bridge.verify_override_setup(self.base_config, self.guard):
@@ -553,8 +570,6 @@ class DeskChecklist:
         marker = self._pick_aux_marker()
         bc = self.base_config
         thr_fs = bc.failsafe_throttle_us
-        if bc.is_masked_name("throttle") and thr_fs is None:
-            thr_fs = bc.stick_min_us          # bench only: props off; the profile must set a real value for flight
         self.cfg = OverrideConfig(
             channel_map=bc.channel_map, mask=bc.mask, channel_count=bc.channel_count, rate_hz=bc.rate_hz,
             stick_min_us=bc.stick_min_us, stick_max_us=bc.stick_max_us, rx_min_usec=bc.rx_min_usec,
@@ -787,7 +802,7 @@ class DeskChecklist:
                  "suffix or date/time.", ""]
         lines.append("| Item | Value |")
         lines.append("|---|---|")
-        for key in ("firmware", "api", "firmware_line", "board", "port", "dead_sender", "short_frame"):
+        for key in ("firmware", "api", "firmware_line", "board", "port", "hover_throttle", "dead_sender", "short_frame"):
             if self.facts.get(key):
                 lines.append(f"| {key.replace('_', ' ')} | {self.facts[key]} |")
         if self.cfg is not None:

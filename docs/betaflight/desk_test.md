@@ -116,7 +116,7 @@ Open the **Terminal** app: Finder → Applications → Utilities → Terminal. T
 
 4. **Try it without any hardware.** The project contains a simulator of your flight controller.
    ```bash
-   cd ~/gesture-cine-control/src && python3 -m msp_bridge.bench --sim --mask 15 --checklist
+   cd ~/gesture-cine-control/src && python3 -m msp_bridge.bench --sim --checklist
    ```
    After about 10 seconds the last lines must say `OVERALL: WARN`. The WARN is expected: the simulator behaves
    like 2025.12, which holds values forever. With `--sim-firmware 2026.6` it says `OVERALL: PASS`.
@@ -125,49 +125,63 @@ Open the **Terminal** app: Finder → Applications → Utilities → Terminal. T
 
 ## 4. Configure the flight controller
 
-### 4.1 Pick the MSP OVERRIDE switch
+### 4.1 Pick the MSP OVERRIDE switch and a free mode slot
 
-You need one free two-position switch on the transmitter that is **not** the ARM switch.
+Any free two-position switch works. It does not have to be a particular one, and nothing in the bridge is
+tied to it: at start the bridge reads which channel carries MSP OVERRIDE from the flight controller's mode
+settings. It only must **not** be the ARM switch, and should not be used by another mode.
 
 1. In the Betaflight App, open the **Receiver** tab.
-2. Flip the switch you want and watch which **AUX** bar jumps. For example, AUX6.
-3. Write down the number. Your ARM is AUX4 (from your backup: `aux 0 0 3 1800 2100 0 0`), so do not use AUX4.
-   AUX1, AUX2, AUX3 and AUX5 are also used by other modes in your backup.
+2. Flip the switch you want and watch which **AUX** bar jumps. Write down its number: AUX*n*.
+3. Open the **CLI** tab and type `aux`. Every line is one mode slot:
+   `aux <slot> <mode> <AUX number − 1> <from µs> <to µs> 0 0`. A line ending in `0 0 900 900 0 0` is a
+   free slot. Take the first one and write down its slot number.
+   Also check that no used line has your AUX number: your ARM is `aux 0 0 3 …`, which means AUX4.
 
-Below, the example uses **AUX6**. In the `aux` command the AUX number is written minus one, so AUX6 is `5`.
+Example for the author's Master 3X with the 2025.12.1 backup: slots 0 to 7 are used, so slot 8 is free.
+ARM is AUX4, and AUX1, AUX2, AUX3 and AUX5 carry other modes. If the free switch is AUX6, the line is
+`aux 8 50 5 1800 2100 0 0`: slot 8, mode 50 (MSP OVERRIDE), AUX6 written as 5.
 
 ### 4.2 CLI commands
 
-Open the **CLI** tab. First look at what is set now:
+In the **CLI** tab, first look at what is set now:
 
 ```
 get msp_override_channels_mask
 get msp_override_failsafe
 get failsafe_procedure
+get ap_hover_throttle
 aux
 ```
 
-Your backups show `msp_override_channels_mask = 0`, `msp_override_failsafe = OFF`,
-`failsafe_procedure = GPS-RESCUE`, and that aux slots 0 to 7 are used and slot 8 is free.
+Your 2025.12.1 backups show `msp_override_channels_mask = 0`, `msp_override_failsafe = OFF` and
+`failsafe_procedure = GPS-RESCUE`. `ap_hover_throttle` is not listed in them, so it has the default 1275.
 
-Now type these lines (checked for 2025.12.1 and 2026.6.2):
+Now type these lines. They were checked for 2025.12.1 and 2026.6.2. Put your own slot and AUX number into
+the `aux` line:
 
 ```
 set msp_override_channels_mask = 15
 set msp_override_failsafe = OFF
-aux 8 50 5 1800 2100 0 0
+set failsafe_procedure = DROP
+aux <free slot> 50 <AUX number − 1> 1800 2100 0 0
 save
 ```
 
 What they do:
 
-- `msp_override_channels_mask = 15` lets the computer control **channels 1 to 4 only**: roll, pitch,
-  throttle, yaw. 15 is binary 1111. All AUX channels, including ARM, stay with the transmitter.
-- `msp_override_failsafe = OFF` keeps the normal failsafe when the radio link is lost, even while MSP OVERRIDE
-  is on. This is already the default; the line only makes sure.
-- `aux 8 50 5 1800 2100 0 0` puts mode 50 (MSP OVERRIDE) into free slot 8, on AUX6 (`5`), active between
-  1800 and 2100 µs, which is the "switch up" position on most radios. Change the `5` if you chose another AUX.
-- `save` writes everything and reboots the flight controller. The Configurator reconnects.
+- **`msp_override_channels_mask = 15`** lets the computer control **channels 1 to 4 only**: roll, pitch,
+  throttle, yaw. 15 is binary 1111. All AUX channels, including ARM, stay with the transmitter. The project's
+  profile uses the same 15, so the bridge needs no `--mask`.
+- **`msp_override_failsafe = OFF`** keeps the normal failsafe when the radio link is lost, even while
+  MSP OVERRIDE is on. This is already the default; the line only makes sure.
+- **`failsafe_procedure = DROP`** is your decision of 07.11.2026. The drone flies close to the person, so it
+  should not fly off on GPS Rescue. On radio-link loss the motors stop. DROP is also Betaflight's default,
+  and its Failsafe guide calls Landing Mode hazardous. This setting does not affect the desk test.
+- **The `aux` line** switches mode 50, MSP OVERRIDE, on your AUX between 1800 and 2100 µs. That is the
+  "switch up" position on most radios. If your switch sends lower values, look at its bar in the Receiver tab
+  and use a range around that value.
+- **`save`** writes everything and reboots the flight controller. The Configurator reconnects.
 
 After the reboot, open the CLI again and read the values back:
 
@@ -181,18 +195,23 @@ MSP OVERRIDE mode completely if the mask becomes 0. That is why you read it back
 
 Check in the **Modes** tab that "MSP OVERRIDE" now lights up when you flip your switch.
 
-### 4.3 Failsafe for flying indoors (your decision, not needed for the desk test)
+### 4.3 Hover throttle: what the bridge sends when commands stop
 
-Your board has `failsafe_procedure = GPS-RESCUE`. Indoors there is no GPS, so the project's hardware study
-recommends `DROP`, which is also Betaflight's default. Betaflight calls Landing Mode hazardous because the drone
-"could land on top of people with throttle on and fully active PIDs". If you decide so:
+If the gesture recognizer or the planner stops giving commands, the bridge keeps sending a neutral frame:
+sticks centred and **throttle equal to your hover-throttle setting**. This is your decision of 07.11.2026.
+The bridge reads the value from the flight controller at every start, so you set it in one place only.
 
-```
-set failsafe_procedure = DROP
-save
-```
-
-The desk test does not depend on this setting.
+- **The setting is `ap_hover_throttle`,** in µs. Altitude hold, position hold and GPS Rescue use it too.
+  The default is 1275. Allowed range: 1100–1700 on 2025.12, 0–1700 on 2026.6.
+- **To change it,** type `set ap_hover_throttle = <value>`, then `save`. The right value is the throttle at
+  which your drone hovers. For the desk test it does not matter, because the propellers are off.
+- **Do not confuse it with `thr_hover`.** That is a point of the throttle curve, in percent. The bridge sends
+  a stick value, and Betaflight passes stick throttle through that curve (`thr_mid`, `thr_hover`). With the
+  default curve (50/50, no expo) stick and output are equal. With another curve, the neutral frame gives a
+  slightly different throttle than `ap_hover_throttle`.
+- **If the flight controller cannot report it,** the checklist stops before sending anything. This happens
+  with a build without GPS Rescue, where `MSP_GPS_RESCUE` is missing. Then give the value by hand:
+  `--failsafe-throttle 1275`.
 
 ---
 
@@ -212,7 +231,7 @@ USB port.
    ⚠ not verified on your Mac. `python3 -m serial.tools.list_ports -v` shows the same list with descriptions.
 4. Run the checklist. Replace the port name with yours:
    ```bash
-   cd ~/gesture-cine-control/src && python3 -m msp_bridge.bench --port /dev/cu.usbmodemXXXX --mask 15 --checklist --report ~/desk_report_usb.md
+   cd ~/gesture-cine-control/src && python3 -m msp_bridge.bench --port /dev/cu.usbmodemXXXX --checklist --report ~/desk_report_usb.md
    ```
 5. When the program prints `>>> ACTION: flip the MSP OVERRIDE switch ON` or `OFF`, flip the switch.
    Do not touch the sticks. It waits up to 30 seconds each time; `--wait 60` gives you more time.
@@ -252,10 +271,10 @@ Two ways out. Choose one:
 
 ### 6.2 Wiring
 
-**⚠ not verified:** where the pads are on your board revision. The board config (`config.h` of
-SPEEDYBEEF405AIO) gives the pins: UART4 = PC10 (TX) / PC11 (RX), UART6 = PC6 (TX) / PC7 (RX). The pinout picture in the
-ArduPilot wiki shows pads labelled R4, T5, R5 and T6 along the edges. T4 and R6 are not readable in that small
-picture. Check the SpeedyBee manual or the silkscreen on the board before you solder.
+**On the author's Master 3X build the UART pads are there** (the author confirmed this on 07.11.2026).
+On another board, check the manual or the silkscreen before you solder. The board config (`config.h` of
+SPEEDYBEEF405AIO) gives the pins: UART4 = PC10 (TX) / PC11 (RX), UART6 = PC6 (TX) / PC7 (RX). The small pinout
+picture in the ArduPilot wiki shows pads labelled R4, T5, R5 and T6 along the edges.
 
 Pick UART4 if it has both pads (T4 and R4), otherwise UART6 (T6 and R6). The receiver of the author's board is
 on UART2, so UART6 is free (your backup sets it to 0).
@@ -316,7 +335,7 @@ If `UART2 64` is gone, the port setup was reset: restore your backup (section 1.
    ⚠ not verified on your Mac.
 3. Transmitter on, ARM disarmed, MSP OVERRIDE **OFF**. Run:
    ```bash
-   cd ~/gesture-cine-control/src && python3 -m msp_bridge.bench --port /dev/cu.usbserial-XXXX --mask 15 --checklist --report ~/desk_report_uart.md
+   cd ~/gesture-cine-control/src && python3 -m msp_bridge.bench --port /dev/cu.usbserial-XXXX --checklist --report ~/desk_report_uart.md
    ```
 4. Flip the switch when asked, and watch the **Receiver** tab at the same time:
    - **MSP OVERRIDE OFF:** the bars show your sticks.
@@ -337,7 +356,7 @@ MSP"; that is expected.
 |---|---|---|---|---|
 | 1 | Link | nothing | BTFL 2025.12.1, API 1.47, SPEEDYBEEF405AIO | BTFL 2026.6.2, API 1.48 |
 | 2 | Firmware | nothing | **WARN**: values held forever when frames stop | PASS |
-| 3 | Configuration | nothing | ARM on AUX4, MSP OVERRIDE on your switch, map AETR1234, 885/2115, ports with MSP, receiver port present | same |
+| 3 | Configuration | nothing | ARM on AUX4, MSP OVERRIDE on your switch, map AETR1234, 885/2115, ports with MSP, receiver port present, hover throttle read (1275 by default) | same |
 | 4 | Telemetry | tilt the board by hand: the angles must follow | replies to every request, 0 timeouts; battery "none" on USB power | same |
 | 5 | Override OFF | switch OFF | the masked channels show the transmitter | same |
 | 6 | Override ON | switch ON | channels 1–4 show the bridge's values; the measured mask equals 15 | same |
@@ -350,7 +369,8 @@ How step 6 works. Betaflight does not report `msp_override_channels_mask` over M
 It sends values that differ from your sticks on all 8 channels. The roll, pitch, throttle and yaw values are
 listed above; on the AUX channels it sends a marker, normally 1275 µs, that lies outside every mode range. It
 then checks which channels the flight controller actually takes from MSP. If you see "MISMATCH", the
-CLI mask and the `--mask` you typed differ. Fix that first.
+CLI mask and the bridge's mask differ. The bridge's mask is 15 from the profile, or what you gave with `--mask`.
+Fix that first.
 
 How step 10 works. The program never sends a value that could arm. On the ARM channel it sends only the marker
 and checks that the flight controller ignored it.
@@ -361,7 +381,7 @@ and checks that the flight controller ignored it.
 ### 7.1 Two checks to do by hand
 
 - **Radio link lost while MSP OVERRIDE is on.** Run the plain stream mode:
-  `python3 -m msp_bridge.bench --port … --mask 15 --stream 30`. Flip MSP OVERRIDE on, then switch off the
+  `python3 -m msp_bridge.bench --port … --stream 30`. Flip MSP OVERRIDE on, then switch off the
   transmitter's RF module, or the transmitter itself. In the Receiver tab, within about half a second, all
   channels, including the four from the bridge, must go to the failsafe values: sticks centred, throttle low.
   Betaflight holds the last good values for 300 ms after the last good packet and then applies the Stage 1
@@ -430,7 +450,7 @@ serial
 ## 10. Putting the board back
 
 - To return to exactly the state before the test, restore `backup_before_desk_test.txt` (section 1.2).
-  The MSP OVERRIDE mode, mask 15 and the UART changes disappear.
+  The MSP OVERRIDE mode, mask 15, `failsafe_procedure = DROP` and the UART changes disappear.
 - To keep the setup for the drone, leave it. Before the first flight with the onboard computer: update to
   2026.6.2, configure again, run this checklist again, and get `OVERALL: PASS`.
 
@@ -447,6 +467,7 @@ Betaflight firmware, source code at the release tags:
 - Failsafe applies to all channels on link loss: [`rx/rx.c` `detectAndApplySignalLossBehaviour()`](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/rx/rx.c)
 - `MSP_SET_RAW_RC`, `MSP_SET_MOTOR`, `MSP_SET_ARMING_DISABLED` (per port): [`msp/msp.c`](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/msp/msp.c)
 - `serial` (name or legacy number), `aux`, `save`, `diff`, CLI arming block: [`cli/cli.c` @2025.12.1](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/cli/cli.c), [@2026.6.2](https://github.com/betaflight/betaflight/blob/2026.6.2/src/main/cli/cli.c); setting names and values (`msp_override_channels_mask`, `msp_override_failsafe`, `failsafe_procedure` = AUTO-LAND/DROP/GPS-RESCUE, `serial_update_rate_hz`): [`cli/settings.c`](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/cli/settings.c)
+- Hover throttle: `ap_hover_throttle` (1100–1700 on 2025.12.1, 0–1700 on 2026.6.2) in `cli/settings.c`; default 1275 in [`pg/autopilot_multirotor.c` @2025.12.1](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/pg/autopilot_multirotor.c); read over MSP as the 7th u16 of `MSP_GPS_RESCUE` (135) in [`msp/msp.c`](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/msp/msp.c), same layout in 2026.6.2; the throttle curve `thr_mid`/`thr_hover` in [`fc/rc.c`](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/fc/rc.c)
 - MSP OVERRIDE is in every build (`USE_RX_MSP_OVERRIDE`): [`target/common_pre.h`](https://github.com/betaflight/betaflight/blob/2025.12.1/src/main/target/common_pre.h)
 - Board pins and `MSP_UART = USART1`: [betaflight/config `SPEEDYBEEF405AIO/config.h` @2025.12-config](https://github.com/betaflight/config/blob/2025.12-config/configs/SPEEDYBEEF405AIO/config.h)
 
@@ -468,7 +489,9 @@ Your own data: `betaflight-dumps/` (2025.12.1 backups: ports, aux slots, failsaf
 
 - Everything on the real board: this guide and the checklist have run only against the project's flight
   controller simulator. That includes a run through pyserial over a pseudo-terminal.
-- Which pads (T4/R4, T6/R6) exist on your board revision; whether UART1 really goes to the Bluetooth module.
+- Which UART pads exist on other boards (on the Master 3X build the author confirmed them); whether UART1
+  really goes to the Bluetooth module.
+- Your real hover throttle: `ap_hover_throttle` is still the default 1275 in the 2025.12.1 backups.
 - Port names on your Mac; the macOS driver for your USB-UART adapter.
 - Whether the BT module or the DJI unit send `MSP_SET_RAW_RC`.
 - How long CLI output delays MSP on other ports; the effect of raising `serial_update_rate_hz`.

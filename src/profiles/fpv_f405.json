@@ -43,16 +43,18 @@
     "uart": "UART4",
     "baud": 115200,
     "channel_map": "AETR1234",
-    "override_mask": 11,
-    "override_mask_note": "11 = 0b1011 = roll, pitch, yaw (channels 1, 2, 4 with AETR); throttle stays with the pilot. The full Betaflight guide variant is 15. The value must match set msp_override_channels_mask on the flight controller. The desk test (docs/betaflight/desk_test.md, 06.11.2026) sets the flight controller to 15 (channels 1-4, the author's choice): run the bridge with --mask 15 until failsafe_throttle_us is chosen for flight, then change this value to 15. The bench checklist measures the flight controller's real mask and fails on a mismatch.",
+    "override_mask": 15,
+    "override_mask_note": "15 = 0b1111 = channels 1-4 (roll, pitch, throttle, yaw with AETR) — the author's choice of 06.11.2026 and the Betaflight guide's variant; all AUX channels, ARM included, stay with the transmitter. Must equal set msp_override_channels_mask on the flight controller; the bench checklist measures the flight controller's real mask and fails on a mismatch. Until 06.11.2026 it was 11 (throttle with the pilot).",
     "channel_count": 8,
     "rate_hz": 50,
     "rx_min_usec": 885,
     "rx_max_usec": 2115,
     "failsafe_throttle_us": null,
+    "failsafe_throttle_source": "fc_ap_hover_throttle",
+    "failsafe_throttle_note": "Author's decision 07.11.2026: the throttle of the neutral frame (sent when the command source stops) equals the flight controller's hover-throttle setting. Betaflight 2025.12+/2026.6 keep it in `ap_hover_throttle` (µs, default 1275, pg/autopilot_multirotor.c; used by altitude/position hold and GPS Rescue); the bridge reads it at handshake from MSP_GPS_RESCUE (u16 at offset 12, msp.c @2025.12.1 and @2026.6.2). A number in failsafe_throttle_us would override it. Not the same as `thr_hover` (a throttle-curve point in %). The bridge sends a stick value, which passes the throttle curve (thr_mid/thr_hover); with the default curve (50/50, expo 0) stick = output.",
     "arm_aux_channel": 4,
     "msp_override_aux_channel": null,
-    "msp_override_aux_channel_note": "Proposal: AUX6 (channel 10) — aux 8 50 5 1800 2100 0 0; requires a free switch on the transmitter",
+    "msp_override_aux_channel_note": "Not fixed (author 07.11.2026: whichever switch is free, not tied to one flight controller). The bridge reads the MSP OVERRIDE channel from the flight controller's mode ranges (MSP_MODE_RANGES, permanentId 50) at handshake; null = take it from there. The desk-test guide shows how to assign any free switch.",
     "companion_death_behaviour": "Betaflight 4.5.x/2025.12.x holds the last MSP values indefinitely; channels return to the transmitter only via the MSP OVERRIDE switch (official guide, see sources)"
   },
   "capabilities": {
@@ -97,8 +99,8 @@
     "on_critical": "LAND",
     "unknown_battery": "BLOCK_DANGEROUS",
     "telemetry_timeout_s": 2.0,
-    "link_loss": "Betaflight: failsafe_procedure GPS-RESCUE, failsafe_switch_mode STAGE2, failsafe_delay 1.5 s, failsafe_off_delay 1.0 s; msp_override_failsafe = OFF (loss of the RC link → failsafe even with override active)",
-    "note": "The RC link loss fail-safe is performed by the flight controller itself (GPS Rescue). Our layer is responsible for prohibiting ORBIT/ROCKET at low charge and the LAND command at critical charge. Loss of the companion's command source → msp_bridge sends a neutral frame (NEUTRAL_HOLD)."
+    "link_loss": "Betaflight: failsafe_procedure DROP (author's decision 07.11.2026: the drone flies close to the subject, no GPS Rescue; the 2025.12.1 backups still have GPS-RESCUE until the author applies the guide), failsafe_switch_mode STAGE2, failsafe_delay 1.5 s, failsafe_off_delay 1.0 s; msp_override_failsafe = OFF (loss of the RC link → failsafe even with override active)",
+    "note": "The RC link loss fail-safe is performed by the flight controller itself (DROP). Our layer is responsible for prohibiting ORBIT/ROCKET at low charge and the LAND command at critical charge. Loss of the companion's command source → msp_bridge sends a neutral frame (NEUTRAL_HOLD)."
   },
   "sources": [
     "betaflight-dumps/BTFL_cli_MASTER_3X_20260126_154216_SPEEDYBEEF405AIOdump.txt — Betaflight 4.5.2 «dump all» of 26.01.2026 (board_name, features, serial, aux, map, rxfail, vbat_*, failsafe_*, gps_rescue_*, msp_override_channels_mask = 0, msp_override_failsafe = OFF, rx_min_usec 885 / rx_max_usec 2115)",
