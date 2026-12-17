@@ -57,6 +57,14 @@
     "msp_override_aux_channel_note": "Not fixed (author 07.11.2026: whichever switch is free, not tied to one flight controller). The bridge reads the MSP OVERRIDE channel from the flight controller's mode ranges (MSP_MODE_RANGES, permanentId 50) at handshake; null = take it from there. The desk-test guide shows how to assign any free switch.",
     "companion_death_behaviour": "Betaflight 4.5.x/2025.12.x holds the last MSP values indefinitely; channels return to the transmitter only via the MSP OVERRIDE switch (official guide, see sources)"
   },
+  "betaflight_rates": {
+    "rates_type": "ACTUAL",
+    "roll_rc_rate": 7, "pitch_rc_rate": 7, "yaw_rc_rate": 9,
+    "roll_expo": 50, "pitch_expo": 50, "yaw_expo": 40,
+    "roll_srate": 67, "pitch_srate": 67, "yaw_srate": 67,
+    "angle_limit": 75, "deadband": 3, "yaw_deadband": 3, "midrc": 1500,
+    "note": "rateprofile 0 / pid profile 0: explicit values in the 4.5.2 dump of 26.01.2026; the 2025.12.1 backup of 27.01.2026 lists the same non-defaults (yaw_rc_rate 9, expo 50/50/40, angle_limit 75), the rest are 2025.12 defaults (fc/controlrate_profile.c). Used by src/crsf/rates.py to turn a tilt / yaw-rate limit into stick µs in ANGLE mode."
+  },
   "capabilities": {
     "flight_control_api": true,
     "msp_bridge_implemented": true,

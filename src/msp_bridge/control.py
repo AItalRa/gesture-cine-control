@@ -25,6 +25,7 @@ Rules (checked against the Betaflight 2025.12-maintenance sources and the offici
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -123,6 +124,10 @@ class OverrideConfig:
     slew_us_per_s: Dict[str, float] = field(default_factory=lambda: {
         "roll": 1000.0, "pitch": 1000.0, "yaw": 1000.0, "throttle": 500.0, "aux": 4000.0})
     failsafe_slew_multiplier: float = 2.0
+    # Fraction of the stick half-range allowed for roll and pitch (1.0 = full stick = Betaflight angle_limit in
+    # Angle mode). simulator/envelope.py bridge_overrides() derives it from the envelope's max tilt:
+    # tilt / angle_limit (docs/research/flight_envelope.md). The default keeps the old behaviour.
+    roll_pitch_limit: float = 1.0
     source_timeout_s: float = 0.5
     loss_policy: str = LOSS_NEUTRAL_HOLD
     stop_after_neutral_frames: int = 25
@@ -182,13 +187,22 @@ class OverrideConfig:
             raise OverrideConfigError(f"loss_policy: {LOSS_NEUTRAL_HOLD} or {LOSS_STOP}")
         if self.source_timeout_s <= 0:
             raise OverrideConfigError("source_timeout_s must be > 0")
+        if not 0.0 < self.roll_pitch_limit <= 1.0:
+            raise OverrideConfigError("roll_pitch_limit must be in (0, 1]")
+
+    def stick_range_us(self, name: str) -> Tuple[int, int]:
+        """Allowed µs range of a stick channel (roll/pitch narrowed by roll_pitch_limit)."""
+        if name in ("roll", "pitch") and self.roll_pitch_limit < 1.0:
+            half = (self.stick_max_us - self.stick_min_us) / 2.0 * self.roll_pitch_limit
+            return int(math.ceil(self.neutral_us - half)), int(math.floor(self.neutral_us + half))
+        return self.stick_min_us, self.stick_max_us
 
     @classmethod
     def from_profile(cls, profile, hover_throttle_us: Optional[int] = None, **overrides) -> "OverrideConfig":
         """
         From profiles/*.json (DeviceProfile.raw['msp']): channel_map, override_mask, channel_count,
         rate_hz, rx_min_usec, rx_max_usec, failsafe_throttle_us, arm_aux_channel (1 = AUX1),
-        msp_override_aux_channel. Explicit overrides take precedence.
+        msp_override_aux_channel, roll_pitch_limit, source_timeout_s. Explicit overrides take precedence.
         failsafe_throttle_source = "fc_ap_hover_throttle" (the author's decision of 07.11.2026): the throttle of
         the neutral frame is the flight controller's own hover throttle, `ap_hover_throttle`, read over MSP
         (MspBridge.handshake → snapshot.hover_throttle_us) and passed here as hover_throttle_us.
@@ -203,8 +217,9 @@ class OverrideConfig:
         for key in ("channel_count", "rx_min_usec", "rx_max_usec", "failsafe_throttle_us"):
             if msp.get(key) is not None:
                 kwargs[key] = int(msp[key])
-        if msp.get("rate_hz") is not None:
-            kwargs["rate_hz"] = float(msp["rate_hz"])
+        for key in ("rate_hz", "roll_pitch_limit", "source_timeout_s"):
+            if msp.get(key) is not None:
+                kwargs[key] = float(msp[key])
         if msp.get("failsafe_throttle_source") == "fc_ap_hover_throttle" and kwargs.get("failsafe_throttle_us") is None:
             if hover_throttle_us is not None:
                 kwargs["failsafe_throttle_us"] = int(hover_throttle_us)
@@ -422,7 +437,7 @@ class RcOverride:
         for name, val in (("roll", roll), ("pitch", pitch), ("yaw", yaw)):
             if val is not None:
                 self._set_index(cfg.channel_map.index(name),
-                                self._clamp(cfg.neutral_us + half * float(val), cfg.stick_min_us, cfg.stick_max_us))
+                                self._clamp(cfg.neutral_us + half * float(val), *cfg.stick_range_us(name)))
         if throttle is not None:
             self._set_index(cfg.channel_map.index("throttle"),
                             self._clamp(cfg.stick_min_us + 2 * half * float(throttle), cfg.stick_min_us, cfg.stick_max_us))
@@ -432,7 +447,10 @@ class RcOverride:
         idx = name_or_index if isinstance(name_or_index, int) else self.config.channel_map.index(name_or_index)
         if not 0 <= idx < self.config.channel_count:
             raise OverrideConfigError(f"channel {idx} is outside a frame of {self.config.channel_count} channels")
-        self._set_index(idx, self._clamp(value_us, self.config.stick_min_us, self.config.stick_max_us))
+        name = self.config.channel_map.name(idx)
+        lo, hi = self.config.stick_range_us(name) if name in STICK_NAMES else (self.config.stick_min_us,
+                                                                              self.config.stick_max_us)
+        self._set_index(idx, self._clamp(value_us, lo, hi))
         self._touch_source(now)
 
     def set_aux(self, aux_number: int, value_us: int, now: Optional[float] = None) -> None:
