@@ -15,5 +15,14 @@
     <string name="start">Start</string>
     <string name="stop">Stop</string>
     <string name="stopwatch">Stopwatch</string>
+    <string name="crop_title">Crop to the video area (percent removed from each edge)</string>
+    <string name="crop_off">No crop</string>
+    <string name="crop_manual">Manual</string>
+    <string name="crop_auto">Auto: trim black bars</string>
+    <string name="crop_l">L %</string>
+    <string name="crop_t">T %</string>
+    <string name="crop_r">R %</string>
+    <string name="crop_b">B %</string>
+    <string name="crop_apply">Apply</string>
     <string name="badge">Status badge over other apps</string>
 </resources>

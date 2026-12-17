@@ -31,7 +31,7 @@ FIST_XY = (0.62, 0.12)          # as in test_demo_webcam: the left fist raised a
 COMMAND_FRAMES = 35             # > 3 s hold at 10 fps
 
 # Written by the Android app's own serializer (android/.../SampleWriterTest.kt -> LinkProtocol.frameJson/headerJson).
-ANDROID_HEADER = '{"schema":"bench.landmarks/1","extract":{"backend":"mediapipe-android"},"session":"a1b2c3d4","link":"gcc.link/1","source":{"frame_count":null,"name":"android-screen","fps":null,"width":960,"height":432,"duration_s":null},"type":"header","camera":{}}'
+ANDROID_HEADER = '{"schema":"bench.landmarks/1","extract":{"captured_height":432,"backend":"mediapipe-android","captured_width":960,"crop":{"mode":"auto","top":0,"left":0.1,"bottom":0,"right":0.1}},"session":"a1b2c3d4","link":"gcc.link/1","source":{"frame_count":null,"name":"android-screen","fps":null,"width":768,"height":432,"duration_s":null},"type":"header","camera":{}}'
 ANDROID_FRAME = ('{"type":"frame","session":"a1b2c3d4","seq":1,"frame":0,"t_s":0.033000,"sent_ms":40.000,"hands":[{"la'
     'bel":"Left","score":0.9700,"lm":[[0.3000,0.3100,0.3200],[0.3020,0.3120,0.3220],[0.3040,0.3140,0.3240'
     '],[0.3060,0.3160,0.3260],[0.3080,0.3180,0.3280],[0.3100,0.3200,0.3300],[0.3120,0.3220,0.3320],[0.314'
@@ -126,6 +126,7 @@ class TestFrames(unittest.TestCase):
     def test_accepts_the_android_app_format(self):
         self.assertIsNone(self.r.handle(ANDROID_HEADER.encode()))
         self.assertEqual(self.r.header.source["name"], "android-screen")
+        self.assertEqual(self.r.describe_crop(self.r.header), "crop auto: L 10.0% T 0.0% R 10.0% B 0.0% of 960x432")
         reply = json.loads(self.r.handle(ANDROID_FRAME.encode()))
         self.assertEqual((reply["type"], reply["session"], reply["seq"], reply["echo_sent_ms"]),
                          ("state", "a1b2c3d4", 1, 40.0))
@@ -209,6 +210,30 @@ class TestRecording(unittest.TestCase):
             self.assertNotIn("sent_ms", second)
             h2, f2 = read_jsonl(r.recorder.paths[1])
             self.assertEqual((h2.name, len(f2)), ("phone-s2", 3))
+
+    def test_crop_change_starts_a_new_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "phone.landmarks.jsonl")
+            logs = []
+            r = rx.Receiver(recorder=rx.Recorder(path), log=logs.append)
+            r.handle(header_msg("s1"))
+            r.handle(frame_msg(fist_frame(1), 1))
+            r.handle(header_msg("s1"))                     # the periodic repeat: same geometry, same file
+            r.handle(frame_msg(fist_frame(2), 2))
+            cropped = json.loads(header_msg("s1"))
+            cropped["source"]["width"] = 768
+            cropped["extract"].update({"crop": {"mode": "manual", "left": 0.1, "top": 0.0, "right": 0.1, "bottom": 0.0},
+                                       "captured_width": 960, "captured_height": 432})
+            r.handle(rx.encode(cropped))
+            r.handle(frame_msg(fist_frame(3), 3))
+            r.close()
+            self.assertEqual(len(r.recorder.paths), 2)
+            self.assertEqual([len(read_jsonl(p)[1]) for p in r.recorder.paths], [2, 1])
+            h2, _ = read_jsonl(r.recorder.paths[1])
+            self.assertEqual(h2.extract["crop"]["left"], 0.1)
+            self.assertTrue(any("header changed" in m and "crop manual: L 10.0% T 0.0% R 10.0% B 0.0% of 960x432" in m
+                                for m in logs), logs)
+            self.assertEqual(r.stats.sessions, 1)          # same session: the FSM is not reset
 
     def test_frame_message_strips_world_and_adds_link_fields(self):
         rec = fist_frame(1)
