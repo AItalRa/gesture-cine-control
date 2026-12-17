@@ -1,0 +1,40 @@
+# Path B onboard service (camera → gestures → MSP to Betaflight). Installed by src/onboard/deploy/install.sh.
+# Restart=always + WatchdogSec: a crash or a hang ends the process, the serial port goes silent (Betaflight 2026.6+
+# returns the overridden sticks to the transmitter 300 ms later) and systemd starts the service again.
+[Unit]
+Description=gesture-cine-control onboard service (path B)
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=gesture-cine
+Group=gesture-cine
+SupplementaryGroups=dialout video
+WorkingDirectory=/opt/gesture-cine/src
+Environment=PYTHONPATH=/opt/gesture-cine/src
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/opt/gesture-cine/venv/bin/python -m onboard --config /etc/gesture-cine/onboard.json --check-config
+ExecStart=/opt/gesture-cine/venv/bin/python -m onboard --config /etc/gesture-cine/onboard.json
+Restart=always
+RestartSec=1
+# MediaPipe model loading happens before READY=1; not measured on the board yet.
+TimeoutStartSec=120
+WatchdogSec=5
+TimeoutStopSec=5
+# Hardening. /dev/ttyS* and /dev/video* stay visible (no PrivateDevices); the config directory is writable
+# for the web page's settings; nothing else on disk is.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/etc/gesture-cine /var/lib/gesture-cine
+
+[Install]
+WantedBy=multi-user.target

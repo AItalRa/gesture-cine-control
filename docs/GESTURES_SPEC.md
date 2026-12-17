@@ -57,3 +57,21 @@ This is the author's verbatim text from 9 June 2026. It takes precedence over an
 10. **"Sit down" (SineControl)** — clarified. "The 'sit down' command is an emergency command for when the drone (Neo 2) stops recognizing gestures because it is far from the person it follows (such a glitch has been observed). For this a visible and distinguishable signal was devised: the person being followed turns sideways to the camera, raises the arm in front of them (the fingers stretched forward together with the hand) and squats while lowering the arm down, palm down, as recorded on the video. In other modes the Neo 2 can land on an outstretched hand, palm up — that is the signal for a normal landing."
 
     What follows for the code: "sit down" is a long-range emergency signal, so a visible hand must not block it; only a raised COMMAND fist pauses SineControl (the rule introduced on 05.11.2026 is confirmed). Landing on a palm held up is a built-in function of the Neo 2, not one of this project's gestures: it is not added to our set and is mentioned here only to tell the two apart (palm up and the drone close = normal landing by the Neo 2 itself; sideways, arm forward, squat with the arm going down palm down = our emergency "sit down").
+
+## Flight limits for the gestures (07.11.2026, calculation, not flown)
+
+This section does not change the author's text or decisions above: it records how far each gesture-triggered manoeuvre may go on the open FPV drone (a 150–200 g ducted 2.2" quad with the O4 Air Unit Pro). Derivation, sources and the full table: [`research/flight_envelope.md`](research/flight_envelope.md); the numbers live in one place in the code, `src/simulator/envelope.py`, and are checked by `src/tests/test_flight_envelope.py` in a point-mass simulator. Everything is a calculation; the latency, the braking and the masses still have to be measured.
+
+| Manoeuvre | Indoor (room 4 × 5 m, ceiling 2.5 m assumed) | Outdoor |
+|---|---|---|
+| Minimum distance to the person (drone centre to body axis) | 1.1 m; closest hover (portrait) 1.6 m | 2.0 m; closest hover 3.6 m |
+| Speed cap / max tilt | 1.0 m/s / 15° | 5.0 m/s / 25° |
+| ORBIT ("compass") | radius 1.6 m, 0.25 m/s, height 1.0–1.8 m; only with the person near the middle of the room, otherwise refused | radius 3.6–15 m, 1.85 m/s at 3.6 m, ≤ 30°/s, height 1.5–10 m |
+| ROCKET | up to 2.0 m (0.5 m/s) | up to 30 m above take-off, 3 m/s up, ≤ 1.5 m/s down |
+| DRONY | up to 2.5 m from the person, 1.8 m high (usually the wall stops it first) | 10 m from the person, 6 m high, ≤ 3 m/s; limited by the range at which "sit down" is still readable (to be measured) |
+| FOLLOW | 1.6 m behind, ≤ 0.5 m/s (a slow walk near the middle of the room only) | 5.6 m behind, ≤ 3 m/s |
+| "Sit down" (emergency) | landing in place, 0.3 m/s near the ground | landing in place, 0.5 m/s |
+| Person lost from the frame | hover after 0.25 s, land after 5 s | hover, land after 10 s |
+| Low battery | below 3.70 V/cell: no ORBIT/ROCKET/DRONY; 3.50 V/cell: stop the manoeuvre and land within 20 s; 3.30 V/cell: land now | same, land within 30 s |
+
+Every mode, including one started by a false gesture, goes through the same safety filter (walls, ceiling, minimum distance, braking with the delay), so a wrong gesture gives a wrong shot, not a collision — within the limits listed in `research/flight_envelope.md` §11 (a person faster than the design speed, a person who corners the drone in a small room, flying without Betaflight position hold).

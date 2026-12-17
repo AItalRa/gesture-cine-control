@@ -477,6 +477,58 @@ class TestChannelMapAndConfig(unittest.TestCase):
         self.assertFalse(fpv.supports("msp_bridge_verified_on_hardware"))
 
 
+class TestRollPitchLimit(unittest.TestCase):
+    """roll_pitch_limit (docs/research/flight_envelope.md): roll/pitch never leave the narrowed range."""
+
+    def test_default_keeps_full_range(self):
+        cfg = OverrideConfig()
+        self.assertEqual(cfg.roll_pitch_limit, 1.0)
+        self.assertEqual(cfg.stick_range_us("roll"), (1000, 2000))
+
+    def test_sticks_and_raw_channels_are_capped(self):
+        clock = FakeClock()
+        cfg = OverrideConfig(roll_pitch_limit=0.75)
+        self.assertEqual(cfg.stick_range_us("roll"), (1125, 1875))
+        self.assertEqual(cfg.stick_range_us("pitch"), (1125, 1875))
+        self.assertEqual(cfg.stick_range_us("yaw"), (1000, 2000))     # yaw is not a tilt
+        ov = RcOverride(cfg, clock=clock)
+        ov.start()
+        ov.set_sticks(roll=1.0, pitch=-1.0, yaw=1.0)
+        self.assertEqual(ov.targets[:4], [1875, 1125, 1000, 2000])
+        ov.set_channel_us("roll", 2100)
+        ov.set_channel_us(1, 900)                                    # pitch by index
+        self.assertEqual(ov.targets[:2], [1875, 1125])
+        frames = []
+        while clock.t <= 1.5:
+            fr = ov.next_frame()
+            if fr is not None:
+                frames.append(fr)
+            ov.set_sticks(roll=1.0, pitch=-1.0)
+            clock.advance(0.002)
+        self.assertEqual(max(f[0] for f in frames), 1875)
+        self.assertEqual(min(f[1] for f in frames), 1125)
+
+    def test_validation_and_profile(self):
+        for bad in (0.0, -0.1, 1.2):
+            with self.assertRaises(OverrideConfigError):
+                OverrideConfig(roll_pitch_limit=bad)
+        fpv = load_profile("fpv_f405")
+        self.assertEqual(OverrideConfig.from_profile(fpv).roll_pitch_limit, 1.0)   # the profile does not set it
+        raw = json.loads(json.dumps(fpv.raw))
+        raw["msp"]["roll_pitch_limit"] = 0.75
+        raw["msp"]["source_timeout_s"] = 0.25
+        cfg = OverrideConfig.from_profile(raw)
+        self.assertEqual((cfg.roll_pitch_limit, cfg.source_timeout_s), (0.75, 0.25))
+
+    def test_envelope_overrides_are_accepted(self):
+        from simulator.envelope import INDOOR_A, OUTDOOR_A, bridge_overrides
+        for env, frac in ((INDOOR_A, 0.75), (OUTDOOR_A, round(25 / 35, 3))):
+            kw = bridge_overrides(env)
+            self.assertEqual(kw["roll_pitch_limit"], frac)
+            cfg = OverrideConfig(**kw)
+            self.assertEqual(cfg.source_timeout_s, env.command_hold_s)
+
+
 class TestRcOverride(unittest.TestCase):
     def test_rate_at_least_50hz_and_frame_length(self):
         clock = FakeClock()

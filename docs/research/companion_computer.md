@@ -116,7 +116,7 @@ Only the measurements found; conditions as in the source. **Reliability:** H —
 | Pixel 3 | BlazePose Lite / Full / Heavy | ≈44 / 18 / 4 FPS CPU; ≈49 / 40 / 19 FPS GPU | model card | H ✅ [M3] |
 | Pixel 3 GPU / MacBook Pro 2017 | BlazePose Lite / Full / Heavy | 20 / 25 / 53 ms · 25 / 27 / 38 ms | pose.md | H ✅ [M1] |
 | Snapdragon 8 Gen 3 (Galaxy S24) | HandLandmarkDetector (inference only, NPU) | 0.757 ms | Qualcomm AI Hub | M ⚠ [M34] |
-| Xiaomi 14 Pro | MediaPipe | **no data** | — | — |
+| Xiaomi 14T Pro | MediaPipe | **no data** | — | — |
 
 **Software facts (✅):**
 - PyPI `mediapipe`: aarch64 wheels exist for 0.10.5–0.10.9, 0.10.13–0.10.18 and for **1.0.0 (27.07.2026), 1.0.1, 1.1.0, 1.1.1, 1.2.0 (27.10.2026)** (`py3-none-manylinux_2_28_aarch64`); absent for 0.10.10/11/20/21 and 0.10.30–0.10.35 [M5]. Whether the Tasks API is preserved unchanged in 1.x — not verified.
@@ -547,7 +547,7 @@ General conclusion from the sources (not legal): in all three jurisdictions the 
 
 ### 15.1 Not confirmed (pages not opened or no data)
 1. Masses: Radxa ZERO 3W, Luckfox Pico (all), LicheeRV Nano/MaixCAM, Pi Zero 2 W (retail 10 g only), of all AIOs except the SpeedyBee (13.6 g ✅), frames/motors/batteries (all ⚠).
-2. MediaPipe Hands/Pose FPS on any board ≤ 20 g; hand landmarks FPS on the MaixCAM; MediaPipe on the Xiaomi 14 Pro.
+2. MediaPipe Hands/Pose FPS on any board ≤ 20 g; hand landmarks FPS on the MaixCAM; MediaPipe on the Xiaomi 14T Pro.
 3. Betaflight 2026.6 position hold specifically with the MTF-01/02P (the document names the UP-T1; forum reports are negative or unanswered).
 4. Thrust of the 1104/1404 on a 2.2–2.5" ducted propeller; thrust of the LAVA 1104 5500KV on 4S; the measured hover current of any 2–2.5" cinewhoop with an O4 Pro.
 5. BEC and UART assignment on the SpeedyBee/BetaFPV/Flywoo pages (only the ArduPilot README ✅ and ⚠); compatibility of the Camera Module 3 Wide with the Radxa ZERO 3W; operation of the MTF sensor on an RX-only UART.

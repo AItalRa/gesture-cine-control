@@ -8,13 +8,13 @@ Any model (including this one) is solely an execution tool. The ideas recorded i
 Talk to the author in Russian. Everything committed to the repository (code, comments, docs, commit messages, PRs, issues) is in English.
 
 ## MISSION
-Development of an "Embodied AI" architecture that combines an LLM with the DJI Neo 2 drone through a mobile node (Xiaomi 14 Pro). The goal is custom gesture control + cinematic auto-shooting (frame composition). Voice control is excluded from the project by the author's decision (01.11.2026): DJI already has it.
+Development of an "Embodied AI" architecture that combines an LLM with the DJI Neo 2 drone through a mobile node (Xiaomi 14T Pro). The goal is custom gesture control + cinematic auto-shooting (frame composition). Voice control is excluded from the project by the author's decision (01.11.2026): DJI already has it.
 
 ---
 
 ## HARDWARE STACK
 - **The Body:** DJI Neo 2 (Sensors: Camera, Gyroscope, IMU, LiDAR, IR-ToF, Omnidirectional Vision).
-- **The Brain (Mobile Node):** Xiaomi 14 Pro (16GB RAM, NPU). Local execution of SLM, OpenCV, MediaPipe.
+- **The Brain (Mobile Node):** Xiaomi 14T Pro (16GB RAM, NPU). Local execution of SLM, OpenCV, MediaPipe.
 - **The Developer Environment:** OpenCode (IDE/Agent/Simulation).
 
 ## SOFTWARE & MATH STACK
@@ -63,7 +63,7 @@ The codebase is **WORKING (at a basic level)**. Stage 1 is complete:
 - ✅ `protocol.py` — added `CMD_SET_THRUST`, `CMD_SET_ACTION`, `CMD_MODE_CHANGE`
 - ✅ `simulator/drone.py` — consolidated + `Obstacle` + `step()` + `get_sensor_data()` + `apply_control()`
 
-### Tests: 37/37 files green, 493 unit tests (run of 06.11.2026, branch `feat/desk-test-guide` after merging `main` with `feat/gestures-clip-fixes`: 36/36 files, 476 unit, + `test_msp_checklist.py` 17; before both 34/34 files, 446 unit). Per-file history below is from 01.11.2026.
+### Tests: 40/40 files green after merging both 07.11.2026 branches locally (`feat/elrs-link`: + `tests/test_crsf.py` 56; `feat/flight-envelope`: + `tests/test_flight_envelope.py` 39, `tests/test_msp_bridge.py` 44 → 48; each branch alone 39/39). Earlier: 37/37 files green, 493 unit tests (run of 06.11.2026, branch `feat/desk-test-guide` after merging `main` with `feat/gestures-clip-fixes`: 36/36 files, 476 unit, + `test_msp_checklist.py` 17; before both 34/34 files, 446 unit). Per-file history below is from 01.11.2026.
 ### Tests: 34/34 files green (run of 01.11.2026, branch `merge/2026-11-01` — main after merging PR #1–#5)
 Run: `cd src && PYTHONPATH=. python3 <file>.py`.
 Unit (13 files, 418 tests): `tests/test_gestures.py` 76, `tests/test_land_confirm.py` 45, `tests/test_msp_bridge.py` 44, `tests/test_bench.py` 43, `tests/test_cinematography.py` 38, `tests/test_sine_control.py` 34, `tests/test_visualizer.py` 34, `tests/test_framing.py` 33, `tests/test_protocol_addressing.py` 28, `tests/test_battery_failsafe.py` 15, `tests/test_device_profiles.py` 14, `tests/test_motion_limits.py` 12, `tests/test_communication_robustness.py` 2.
@@ -153,9 +153,12 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - [x] Addressed protocol v2 + JSON routing table (`communication_real_world/addressing.py`, `profiles/routes.json`)
 - [x] Device profiles `profiles/neo2.json`, `profiles/fpv_f405.json` + battery fail-safe (`failsafe.py`)
 - [x] MSP bridge to SpeedyBee F405 AIO / Betaflight 2025.12.1 (MSP API 1.47; compatible with 4.5.2 / 1.46) — `msp_bridge/`: v1/v2 codec, telemetry in SI, MSP_SET_RAW_RC at 50 Hz in MSP OVERRIDE mode, flight controller simulator, 44 tests (01.11.2026, in simulation)
+- [x] Flight envelope for the whoop: calculation + one config + simulator + tests (`docs/research/flight_envelope.md`, `simulator/envelope.py`, 07.11.2026; simulation only); bridge got the optional `roll_pitch_limit`
 - [x] Desk-test guide `docs/betaflight/desk_test.md` + the checklist mode `python3 -m msp_bridge.bench --port … --mask 15 --checklist --report …` (06.11.2026; run only against the simulator, incl. pyserial over a pseudo-terminal)
 - [ ] Verification of the bridge on a real board on a bench without propellers (issue #1) — the author runs the guide: USB quick check, then a USB-UART adapter on UART4/UART6 with the Configurator open
+- [~] Path B onboard service `src/onboard/` (07.11.2026): camera → MediaPipe → `GestureDemo` → bounded roll/pitch/yaw manoeuvres → `msp_bridge`; watchdogs (command, camera, MSP-loop stall, systemd), arm-locked ground web page, systemd unit, idempotent `install.sh`; guide `docs/path_b_setup.md`, facts `docs/research/onboard_computer.md`. Tested only against the flight controller simulator and fake cameras — **not verified on a board**
 - [ ] Connection to a real Neo 2 via the DJI Mobile SDK — **blocker**: Neo/Neo 2 are not supported in SDK V5 (see MEMORY.md)
+- [~] Path A command link phone → ELRS → Betaflight (07.11.2026): research `docs/research/phone_to_drone_link.md` + `src/crsf/` + Kotlin codec, synthetic tests only; next: ESP32-S3 bridge firmware, props-off trainer takeover test (see the CRSF section below)
 - [~] Port the gesture pipeline to the phone (MediaPipe) — path A prototype 06.11.2026: MediaPipe runs ON THE PHONE (`android/`), the gesture logic stays in Python on the laptop (`bench.receive`); builds and passes unit tests, **not verified on a device**. Porting the gesture logic itself to Kotlin is a separate task.
 
 ---
@@ -166,6 +169,20 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - **Build:** `cd android && ./gradlew :app:assembleDebug` (needs Google Maven); CI artifact from `.github/workflows/android.yml`. Install steps for a non-developer: `android/README.md`.
 - **Crop to the video area (07.11.2026):** off / manual (percent per edge) / auto (uniform dark bars, about once a second); applied on the phone before MediaPipe, changeable while running; the header carries the cropped size, `extract.crop` and `captured_width/height`; `bench.receive` logs a geometry change and starts a new `--record` file. Preview = last full DJI Fly frame with the crop box (frozen while the app itself is in front).
 - **Status:** builds, JVM unit tests and lint pass; NOT verified on a phone, with DJI Fly or with Goggles 3 (see MEMORY.md, sessions 06–07.11.2026).
+
+## CRSF / ELRS LINK (`crsf/`) — path A commands (07.11.2026)
+- **What it is:** stdlib-only. `protocol.py` CRSF codec (CRC8 0xD5 + command CRC 0xBA, 0x16 RC channels, µs↔ticks with 1500 → 992 and 988 → 173 like EdgeTX, Betaflight decode `0.62477120195241·t + 881`, 0x14 link stats, 0x21 flight mode, 0x32 commands, 0x3A.0x10 timing correction, resynchronising stream parser). `rates.py` Betaflight ACTUAL rates + ANGLE tilt inverted (author's rates in `profiles/fpv_f405.json` → `betaflight_rates`). `link.py` `CrsfRcController` (setpoints in degrees / deg/s → 16-channel frames). `gesture_rc.py` `GestureRcAdapter` (gesture intents → stick programs, `make_link(profile, limits)`). `trainer.py` SBUS + ELRS Backpack 0x0383 encoders (4 sticks only). `test_vectors.json` shared with `android/app/src/test/resources/crsf_test_vectors.json` (a test checks they are identical).
+- **Safety (same scheme as msp_bridge):** CH5/AUX1 (ELRS arm channel) and the profile's ARM channel are pinned at `disarm_us` 1000 in every frame and can never be configured; a status byte may not carry ARMED; tilt/yaw limits physical (default `NEO2_NEAR_PERSON` 5.8° / 68.1 deg/s); throttle not controlled unless hover/window/fail-safe are given; slew limits; watchdog 0.5 s → neutral frames keep coming; sticks move only while 0x21 says `ANGL` (fresh < 1 s) and uplink LQ ≥ 70 % (explicit `require_flight_modes=None, min_link_quality=None` for a path without telemetry). LAND on path A = sticks neutral, the pilot lands.
+- **Recommended hardware route:** EdgeTX trainer input on a pilot switch (stick mode / TRx mixes, never "Chans"), via the ELRS Backpack trainer input or SBUS into an AUX port; an ESP32-S3 bridge between phone and radio side (firmware not written). Details and sources: `docs/research/phone_to_drone_link.md`.
+- **Run:** `cd src && PYTHONPATH=. python3 tests/test_crsf.py` (56). Kotlin: `CrsfTest` (13) in `android/` (CI).
+- **Not verified:** anything on a radio, module, receiver or FC; the adapter's manoeuvres are open loop.
+
+## ONBOARD (`onboard/`) — path B service on the Radxa ZERO 3W (07.11.2026)
+- **Run:** on the board `systemctl status gesture-cine-onboard` (installed by `src/onboard/deploy/install.sh`, guide `docs/path_b_setup.md`); on a PC without hardware `cd src && PYTHONPATH=. python3 -m onboard --config /nonexistent --sim 2026.6` → http://127.0.0.1:8080/. Speed: `python -m onboard.measure`.
+- **Flow:** camera thread (`camera.py`: GStreamer CSI or V4L2 USB, cv2 lazily) → `recognizer.py` (`bench.extract.MediaPipeLandmarkers` from pre-installed models, no download on board → `demo_webcam.GestureDemo`) → `maneuvers.py` (intent → setpoint, roll/pitch/yaw only, clipped, time-limited) → `service.py` MSP loop at 200 Hz (`MspBridge.run_cycle`, `RcOverride` at 50 Hz).
+- **Config:** one JSON file `/etc/gesture-cine/onboard.json` (`config.py`: defaults, unknown keys are errors, `HARD_CAPS`, mask may not contain throttle/ARM/override switch, `EDITABLE_KEYS` for the web page). Default mode `observe` (centred sticks).
+- **Safety:** loss policy `auto` (STOP on MSP API ≥ 1.48, NEUTRAL_HOLD below); `active` needs API ≥ 1.48, armed, MSP OVERRIDE on, fresh telemetry, camera OK, battery OK; settings locked while armed (latched until a fresh DISARMED); `LoopWatchdog` exits the process after a 2 s MSP-loop stall; systemd `Type=notify`, `WatchdogSec=5`, `Restart=always`. Never sends `MSP_SET_ARMING_DISABLED`; no frames or GPS coordinates on disk or in status.
+- **Tests:** `tests/test_onboard.py` (45) — fake serial port = `LoopbackTransport` + `FlightControllerSim` (2025.12 and 2026.6), fake cameras/recognizers, fake clock. Status: **not verified on hardware**.
 
 ## VISUALIZER (`visualizer/`) — simulator web visualizer
 - **What it is:** a three.js page (0.187.0, MIT, installed from npm) draws the drone, the trajectory flown, the plan of the active move, the human target, the camera field of view and the composition grid (thirds + golden ratio), plus an inset "drone camera view" with the same grid and a target marker. The state is streamed by a Python server over WebSocket.
@@ -274,6 +291,13 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 - **Older manual bench check without propellers** (Betaflight guide + our bench): 1) `python3 -m msp_bridge.bench --port /dev/ttyUSB0` — handshake (BTFL 2025.12.1, API 1.47, SPBE), `map AETR1234`, 885/2115, the list of ports and modes, "override settings are consistent"; 2) `--stream 5` with MSP OVERRIDE **off** → MSP_RC shows the transmitter; 3) turn the switch on → roll/pitch/yaw show 1600/1400/1500, throttle and AUX — from the transmitter; 4) turn off → the transmitter instantly; 5) turn the switch on **without** the bench running → the mask channels at 885 (a short/missing frame) — this is as it should be, it is the reason to stream beforehand; 6) with override on, kill the process → the flight controller holds the last frame (4.5/2025.12), only the switch will return it; 7) ARM from the transmitter while the bench is running — the bridge does not interfere and never arms by itself.
 - **Not verified:** everything on a real board; the presence of the T4/R4 (and T6/R6) pads on the author's board revision; whether UART1 really goes to the BT module; whether the BT module or the DJI unit send MSP_SET_RAW_RC; the `MAX_MSP_PORT_COUNT=4` custom build; 2026.12+ (API ≥ 1.49, per-feature serial settings); the link of `FlightControllerSim.update_from_drone()` to the `simulator/` physics. Checked since 01.11: the numeric form `serial 3 …` is accepted by the 2025.12.1 CLI (`cliSerial`); the 2026.6.2 reply formats (fact 13).
 
+## FLIGHT ENVELOPE (`simulator/envelope.py`, `simulator/envelope_sim.py`) — limits for the FPV whoop (07.11.2026)
+- **What it is:** the single config of the "gesture → manoeuvre" limits for a 150–200 g ducted 2.2" quad (indoor 4 × 5 m / outdoor, recognition path A / B), its derivation `docs/research/flight_envelope.md`, a `SafetyFilter` (walls, ceiling, floor, minimum distance to the person with delay and braking; walls first) and a point-mass simulator with the mode logic (`Supervisor`: admission, battery and person-lost policy, cornered → land) and 17 scenarios. Tests: `tests/test_flight_envelope.py` (39); the table in the document is generated by `cd src && python3 -m simulator.envelope` and compared by a test.
+- **Key numbers (calculation):** indoor d_min 1.1 m, portrait 1.6 m, 1.0 m/s, 15°, ORBIT R 1.6 m at 0.25 m/s (person in the middle only), ROCKET ≤ 2.0 m, FOLLOW 1.6 m at ≤ 0.5 m/s; outdoor d_min 2.0 m, portrait 3.6 m, 5 m/s, 25°, ORBIT R 3.6–15 m, ROCKET 30 m, DRONY 10 m, FOLLOW 5.6 m at 3 m/s; battery 3.70 (start dangerous modes) / 3.50 (warning) / 3.30 V/cell (land); 2S cannot power the O4 Pro.
+- **Requirements it puts on the aircraft:** Betaflight 2026.6 position hold indoors (in Angle mode a neutral stick = coast), `angle_limit` 20/35, bridge `roll_pitch_limit` 0.75/0.714 (`bridge_overrides()`), source watchdog 0.25 s (proposal; bridge default still 0.5 s).
+- **Rules for other sessions:** existing names/defaults in `src/simulator/` are untouched (`motion_limits.py`, `framing.py`, `mobile_node.py` …); `as_motion_limits(env)` gives a `MotionLimits` never looser than `NEO2_NEAR_PERSON` nor the envelope. `framing.py` keeps the author's Neo 2 values (1.2 m, portrait 0.5 m) — for the whoop use the envelope's standoff.
+- **Status:** simulation only. Not measured: latency A/B, tilt ramp, braking, coast drag, masses/thrust, battery sag, "sit down" detection range, ceiling height, 2026.6 position hold with the MTF-02P.
+
 ## ARCHITECTURAL LAYERS
 1. **Edge Layer (Drone):** DJI Neo 2 — closed firmware, control only through the DJI SDK.
 2. **Vision-Language Layer (Phone):** MediaPipe (gestures) + framing + a local LLM.
@@ -285,9 +309,13 @@ Before the merge (main d81a2ca) there were 29/29 files green; the five PRs added
 The repository is public; tasks for external contributors are moved to GitHub Issues with the labels `good first issue` / `help wanted`:
 1. (#1) Verification of `msp_bridge` on a real SpeedyBee F405 AIO on a bench without propellers (hardware needed). — **guide and checklist ready 06.11.2026**: `docs/betaflight/desk_test.md`, `bench --checklist`; waiting for the author's run.
 2. (#2) A dataset of clips with gestures for the `bench/` bench (shooting per the scenario above, labeling `*.labels.txt`, landmarks without video).
-3. (#3) Running `bench extract` / MediaPipe Hands+Pose on a lightweight onboard computer (Radxa ZERO 3W, Pi Zero 2 W): measure FPS — `research/companion_computer.md` does not have these numbers.
+3. (#3) Running `bench extract` / MediaPipe Hands+Pose on a lightweight onboard computer (Radxa ZERO 3W, Pi Zero 2 W): measure FPS — `research/companion_computer.md` does not have these numbers. — **tool ready 07.11.2026**: `python -m onboard.measure` (p50/p95/p99, FPS, temperature, CPU frequency), method in `research/onboard_computer.md` §6; still no number.
 4. (#4) Indoor position hold: optical flow + ToF (MTF-02P) with Betaflight 2026.6 — link it to the `profiles/fpv_f405.json` profile and the bridge.
 5. (#5) Verification of the gesture heuristics (`_is_flat_palm`, the sign of the palm normal for ROCKET, handedness) on real MediaPipe output. — **done on one clip 05.11.2026** (issue #5): the normal sign was inverted and is fixed, the handedness label is used as is; `_is_flat_palm` worked on the author's flat palm (r_flat = 1 in all sweep frames).
 6. (no issue) GitHub Actions: running the test suite on every PR. — **done 01.11.2026**: `.github/workflows/tests.yml` (Python 3.10 and 3.12, numpy only) runs `python3 src/run_tests.py` (all 33 files) and `scripts/check_privacy.py` (video/SRT/raw CSV/coordinates/photos in betaflight-dumps/) on every PR and push to `main`. The issue and PR templates are in `.github/`.
 Rules for contributors — `CONTRIBUTING.md` in the root (English).
 
+
+## NEO MODE (`onboard/neo_mode.py`, `onboard/sbus.py`) — controller-free flight (07.11.2026, EXPERIMENTAL)
+- The ONLY place in the project allowed to command ARM, and only with `NeoConfig.enabled = True` and the full sequence (COMMAND_READY → TAKEOFF → preflight → 3 s countdown → FC must confirm ARMED). Never on a timer. Do not weaken without the author.
+- Design, stop paths, Betaflight warnings and open questions: `docs/research/neo_mode.md`. Tests: `tests/test_neo_mode.py` (29).
