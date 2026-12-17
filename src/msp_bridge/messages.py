@@ -46,6 +46,7 @@ MSP_ANALOG = 110
 MSP_BOXNAMES = 116
 MSP_BOXIDS = 119
 MSP_BATTERY_STATE = 130
+MSP_GPS_RESCUE = 135
 MSP_STATUS_EX = 150
 MSP_UID = 160
 MSP_SET_RAW_RC = 200
@@ -587,6 +588,24 @@ class RcChannels:
         """aux_index 0 = AUX1."""
         i = NON_AUX_CHANNEL_COUNT + aux_index
         return self.channels[i] if i < len(self.channels) else None
+
+
+def decode_gps_rescue_hover_throttle(payload: bytes) -> int:
+    """
+    MSP_GPS_RESCUE (135) reply, msp.c @2025.12.1 and @2026.6.2: u16 maxAngle, u16 returnAltitudeM,
+    u16 descentDistanceM, u16 groundSpeedCmS, u16 throttleMin, u16 throttleMax, u16 hoverThrottle, …
+    → autopilotConfig()->hoverThrottle = the CLI setting `ap_hover_throttle` (µs; default 1275,
+    pg/autopilot_multirotor.c), the hover throttle used by altitude/position hold and GPS Rescue.
+    Answered only by builds with USE_GPS_RESCUE (multirotor).
+    """
+    _need(payload, 14, "MSP_GPS_RESCUE")
+    return struct.unpack_from("<H", payload, 12)[0]
+
+
+def encode_gps_rescue(hover_throttle_us: int, throttle_min_us: int = 1100, throttle_max_us: int = 1700) -> bytes:
+    """MSP_GPS_RESCUE reply as the simulator sends it (the defaults of the other fields are not modelled)."""
+    return struct.pack("<HHHHHHHBBHHBBHH", 45, 30, 20, 750, throttle_min_us, throttle_max_us,
+                       hover_throttle_us, 2, 8, 750, 125, 0, 0, 15, 10)
 
 
 def decode_rc(payload: bytes) -> RcChannels:
